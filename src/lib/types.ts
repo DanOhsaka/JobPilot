@@ -1,0 +1,126 @@
+export type ApplicationStatus =
+  | "queued"
+  | "searching"
+  | "applying"
+  | "submitted"
+  | "awaiting_response"
+  | "interview"
+  | "offer"
+  | "rejected"
+  | "needs_attention"
+  | "failed";
+
+export type TimelineEvent = {
+  id: string;
+  at: string;
+  type: string;
+  message: string;
+  meta?: Record<string, string | number | boolean | null>;
+};
+
+export type JobListing = {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  remote: boolean;
+  salary?: string;
+  source: string;
+  url: string;
+  description: string;
+  requirements: string[];
+  postedAt: string;
+  matchScore: number;
+};
+
+export type Application = {
+  id: string;
+  jobId: string;
+  title: string;
+  company: string;
+  location: string;
+  remote: boolean;
+  source: string;
+  url: string;
+  status: ApplicationStatus;
+  matchScore: number;
+  appliedAt?: string;
+  updatedAt: string;
+  createdAt: string;
+  notes: string;
+  coverLetter?: string;
+  resumeVersion: string;
+  confirmationId?: string;
+  timeline: TimelineEvent[];
+};
+
+export type EmailMessage = {
+  id: string;
+  threadId: string;
+  from: string;
+  to: string;
+  subject: string;
+  snippet: string;
+  body: string;
+  receivedAt: string;
+  applicationId?: string;
+  company?: string;
+  needsResponse: boolean;
+  responded: boolean;
+  responseDraft?: string;
+  responseSentAt?: string;
+  responseBody?: string;
+  labels: string[];
+};
+
+export type AppNotification = {
+  id: string;
+  type: "application_submitted" | "email_needs_response" | "email_replied" | "status_update" | "automation";
+  title: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
+  applicationId?: string;
+  emailId?: string;
+};
+
+export type UserProfile = {
+  fullName: string;
+  email: string;
+  phone: string;
+  location: string;
+  linkedIn?: string;
+  portfolio?: string;
+  headline: string;
+  summary: string;
+  skills: string[];
+  yearsExperience: number;
+  resumeText: string;
+  preferredTitles: string[];
+  preferredLocations: string[];
+  remoteOnly: boolean;
+  minSalary?: number;
+};
+
+export type AutomationSettings = {
+  autoSearch: boolean;
+  autoApply: boolean;
+  maxApplicationsPerRun: number;
+  minMatchScore: number;
+  gmailWatchEnabled: boolean;
+  autoReplyEmails: boolean;
+  requireReplyApproval: boolean;
+  notifyOnSubmit: boolean;
+  notifyOnEmail: boolean;
+  demoMode: boolean;
+};
+
+export type AppData = {
+  profile: UserProfile;
+  settings: AutomationSettings;
+  jobs: JobListing[];
+  applications: Application[];
+  emails: EmailMessage[];
+  notifications: AppNotification[];
+  lastAutomationRun?: string;
+};

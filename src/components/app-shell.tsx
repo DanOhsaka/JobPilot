@@ -1,0 +1,200 @@
+"use client";
+
+import { formatDistanceToNow } from "date-fns";
+import {
+  Bell,
+  BriefcaseBusiness,
+  LoaderCircle,
+  Mail,
+  Play,
+  RotateCcw,
+  Settings2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useMemo, useState } from "react";
+import { ApplicationsPanel } from "@/components/applications-panel";
+import { EmailsPanel } from "@/components/emails-panel";
+import { JobsPanel } from "@/components/jobs-panel";
+import { NotificationsDrawer } from "@/components/notifications-drawer";
+import { OverviewStats } from "@/components/overview-stats";
+import { SettingsPanel } from "@/components/settings-panel";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAppData } from "@/hooks/use-app-data";
+
+export function AppShell() {
+  const {
+    data,
+    loading,
+    error,
+    running,
+    runAutomation,
+    saveSettings,
+    markNotificationsRead,
+    respondToEmail,
+    updateApplication,
+    resetDemo,
+  } = useAppData();
+  const [tab, setTab] = useState("applications");
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+
+  const unread = useMemo(
+    () => data?.notifications.filter((n) => !n.read).length ?? 0,
+    [data?.notifications]
+  );
+
+  async function handleRun() {
+    try {
+      const result = await runAutomation();
+      toast.success("Automation finished", {
+        description: `Applied to ${result.applied.length} role(s). Replied to ${result.emailsReplied} email(s).`,
+      });
+      for (const n of result.notifications.slice(0, 3)) {
+        if (n.type === "application_submitted") {
+          toast.message(n.title, { description: n.body });
+        }
+        if (n.type === "email_needs_response" || n.type === "email_replied") {
+          toast.message(n.title, { description: n.body });
+        }
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Automation failed");
+    }
+  }
+
+  if (loading && !data) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(circle_at_top,_#dceee6,_#f4f7f5_45%,_#eef1ef)]">
+        <div className="flex items-center gap-3 text-slate-600">
+          <LoaderCircle className="size-5 animate-spin" />
+          Loading ApplyPilot…
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <div className="max-w-md rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+          <h1 className="text-lg font-semibold text-slate-900">Couldn’t load data</h1>
+          <p className="mt-2 text-sm text-slate-600">{error ?? "Unknown error"}</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,_#d7ebe2,_#f3f6f4_40%,_#ecefeb)] text-slate-900">
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-24 right-0 h-72 w-72 rounded-full bg-teal-300/20 blur-3xl" />
+        <div className="absolute bottom-0 left-10 h-64 w-64 rounded-full bg-emerald-200/30 blur-3xl" />
+      </div>
+
+      <header className="relative border-b border-slate-900/5 bg-white/70 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div>
+            <p className="text-xs font-semibold tracking-[0.18em] text-teal-800 uppercase">
+              ApplyPilot
+            </p>
+            <h1 className="mt-1 font-[family-name:var(--font-display)] text-2xl tracking-tight text-slate-950 sm:text-3xl">
+              Job search, apply, track, reply
+            </h1>
+            <p className="mt-1 max-w-2xl text-sm text-slate-600">
+              Automation searches matching roles, submits applications, documents every
+              step, watches Gmail for recruiter mail, and replies when a response is needed.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setNotificationsOpen(true)}
+              className="relative"
+            >
+              <Bell data-icon="inline-start" />
+              Alerts
+              {unread > 0 ? (
+                <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-teal-700 px-1.5 text-[11px] font-semibold text-white">
+                  {unread}
+                </span>
+              ) : null}
+            </Button>
+            <Button variant="outline" onClick={() => void resetDemo()}>
+              <RotateCcw data-icon="inline-start" />
+              Reset demo
+            </Button>
+            <Button onClick={() => void handleRun()} disabled={running}>
+              {running ? (
+                <LoaderCircle data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <Play data-icon="inline-start" />
+              )}
+              {running ? "Running…" : "Run automation"}
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="relative mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+        <OverviewStats data={data} />
+
+        <div className="rounded-2xl bg-white/80 p-2 shadow-sm ring-1 ring-slate-900/5 backdrop-blur">
+          <Tabs value={tab} onValueChange={setTab}>
+            <div className="flex flex-col gap-3 border-b border-slate-100 px-2 pb-2 sm:flex-row sm:items-center sm:justify-between">
+              <TabsList className="h-auto w-full flex-wrap justify-start bg-transparent p-0 sm:w-auto">
+                <TabsTrigger value="applications" className="gap-1.5">
+                  <BriefcaseBusiness className="size-3.5" />
+                  Applications
+                </TabsTrigger>
+                <TabsTrigger value="jobs" className="gap-1.5">
+                  Search
+                </TabsTrigger>
+                <TabsTrigger value="emails" className="gap-1.5">
+                  <Mail className="size-3.5" />
+                  Gmail
+                </TabsTrigger>
+                <TabsTrigger value="settings" className="gap-1.5">
+                  <Settings2 className="size-3.5" />
+                  Settings
+                </TabsTrigger>
+              </TabsList>
+              <p className="px-2 text-xs text-slate-500">
+                {data.lastAutomationRun
+                  ? `Last run ${formatDistanceToNow(new Date(data.lastAutomationRun), { addSuffix: true })}`
+                  : "No automation runs yet"}
+              </p>
+            </div>
+
+            <TabsContent value="applications" className="mt-0 p-3 sm:p-4">
+              <ApplicationsPanel
+                applications={data.applications}
+                emails={data.emails}
+                onUpdate={updateApplication}
+              />
+            </TabsContent>
+            <TabsContent value="jobs" className="mt-0 p-3 sm:p-4">
+              <JobsPanel jobs={data.jobs} applications={data.applications} />
+            </TabsContent>
+            <TabsContent value="emails" className="mt-0 p-3 sm:p-4">
+              <EmailsPanel emails={data.emails} onRespond={respondToEmail} />
+            </TabsContent>
+            <TabsContent value="settings" className="mt-0 p-3 sm:p-4">
+              <SettingsPanel
+                settings={data.settings}
+                profile={data.profile}
+                onSave={saveSettings}
+              />
+            </TabsContent>
+          </Tabs>
+        </div>
+      </main>
+
+      <NotificationsDrawer
+        open={notificationsOpen}
+        onOpenChange={setNotificationsOpen}
+        notifications={data.notifications}
+        onMarkAllRead={() => void markNotificationsRead()}
+      />
+    </div>
+  );
+}
