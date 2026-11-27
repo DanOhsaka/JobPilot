@@ -171,6 +171,52 @@ export function SettingsPanel({
           checked={localSettings.requireReplyApproval}
           onCheckedChange={(checked) => updateSettings({ requireReplyApproval: checked })}
         />
+
+        <div className="space-y-3 rounded-lg border border-teal-700/25 bg-teal-50/50 p-3 ring-1 ring-teal-700/10">
+          <div>
+            <p className="text-sm font-medium text-slate-900">Gmail connection</p>
+            <p className="text-xs text-slate-600">
+              Paste your Gmail address and a Google{" "}
+              <a
+                className="underline"
+                href="https://myaccount.google.com/apppasswords"
+                target="_blank"
+                rel="noreferrer"
+              >
+                App Password
+              </a>{" "}
+              here, then Save. (2FA required.) On Vercel, also set env vars{" "}
+              <code className="text-[11px]">GMAIL_USER</code> and{" "}
+              <code className="text-[11px]">GMAIL_APP_PASSWORD</code> so credentials
+              survive restarts.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="gmailUser">Gmail address</Label>
+              <Input
+                id="gmailUser"
+                type="email"
+                placeholder="you@gmail.com"
+                autoComplete="username"
+                value={localSettings.gmailUser ?? ""}
+                onChange={(e) => updateSettings({ gmailUser: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="gmailPass">Gmail app password</Label>
+              <Input
+                id="gmailPass"
+                type="password"
+                placeholder="16-character app password"
+                autoComplete="current-password"
+                value={localSettings.gmailAppPassword ?? ""}
+                onChange={(e) => updateSettings({ gmailAppPassword: e.target.value })}
+              />
+            </div>
+          </div>
+        </div>
+
         <ToggleRow
           label="Notify on submit"
           description="Alert when an application is submitted"
@@ -238,49 +284,6 @@ export function SettingsPanel({
                 })
               }
             />
-          </div>
-        </div>
-
-        <div className="space-y-3 rounded-lg border border-slate-100 bg-slate-50/80 p-3">
-          <div>
-            <p className="text-sm font-medium text-slate-900">Gmail connection</p>
-            <p className="text-xs text-slate-500">
-              Create a Google{" "}
-              <a
-                className="underline"
-                href="https://myaccount.google.com/apppasswords"
-                target="_blank"
-                rel="noreferrer"
-              >
-                App Password
-              </a>{" "}
-              (2FA required). For Vercel, also set env vars{" "}
-              <code className="text-[11px]">GMAIL_USER</code> and{" "}
-              <code className="text-[11px]">GMAIL_APP_PASSWORD</code> so it survives
-              restarts.
-            </p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="gmailUser">Gmail address</Label>
-              <Input
-                id="gmailUser"
-                type="email"
-                placeholder="you@gmail.com"
-                value={localSettings.gmailUser ?? ""}
-                onChange={(e) => updateSettings({ gmailUser: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="gmailPass">Gmail app password</Label>
-              <Input
-                id="gmailPass"
-                type="password"
-                placeholder="16-character app password"
-                value={localSettings.gmailAppPassword ?? ""}
-                onChange={(e) => updateSettings({ gmailAppPassword: e.target.value })}
-              />
-            </div>
           </div>
         </div>
       </section>
