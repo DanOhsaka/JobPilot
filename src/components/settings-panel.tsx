@@ -215,6 +215,20 @@ export function SettingsPanel({
               />
             </div>
           </div>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={saving || !dirty}
+            >
+              {saving ? "Saving…" : dirty ? "Save profile & settings" : "Saved"}
+            </Button>
+            {dirty ? (
+              <span className="text-xs font-medium text-amber-800">
+                Saves Gmail, toggles, and candidate profile
+              </span>
+            ) : null}
+          </div>
         </div>
 
         <ToggleRow
