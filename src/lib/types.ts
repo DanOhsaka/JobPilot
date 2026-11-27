@@ -50,6 +50,8 @@ export type Application = {
   notes: string;
   coverLetter?: string;
   resumeVersion: string;
+  resumeFileName?: string;
+  resumeExcerpt?: string;
   confirmationId?: string;
   timeline: TimelineEvent[];
 };
@@ -96,6 +98,8 @@ export type UserProfile = {
   skills: string[];
   yearsExperience: number;
   resumeText: string;
+  resumeFileName?: string;
+  resumeUploadedAt?: string;
   preferredTitles: string[];
   preferredLocations: string[];
   remoteOnly: boolean;

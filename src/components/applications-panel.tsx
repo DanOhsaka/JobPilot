@@ -199,6 +199,20 @@ export function ApplicationsPanel({
               </div>
             </div>
 
+            <div className="rounded-lg border border-slate-200 bg-white p-3">
+              <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                Resume used
+              </h3>
+              <p className="mt-1 text-sm text-slate-800">
+                {selected.resumeFileName || selected.resumeVersion}
+              </p>
+              {selected.resumeExcerpt ? (
+                <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap text-xs text-slate-600">
+                  {selected.resumeExcerpt}
+                </pre>
+              ) : null}
+            </div>
+
             {selected.coverLetter ? (
               <details className="rounded-lg border border-slate-200 bg-white p-3">
                 <summary className="cursor-pointer text-sm font-medium text-slate-800">

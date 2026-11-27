@@ -20,7 +20,30 @@ function event(type: string, message: string, meta?: TimelineEvent["meta"]): Tim
   };
 }
 
+function resumeVersionLabel(profile: UserProfile): string {
+  if (profile.resumeFileName) {
+    const stamp = profile.resumeUploadedAt
+      ? new Date(profile.resumeUploadedAt).toISOString().slice(0, 10)
+      : "saved";
+    return `${profile.resumeFileName} (${stamp})`;
+  }
+  return profile.resumeText.trim() ? "resume-pasted" : "resume-missing";
+}
+
+function resumeExcerpt(profile: UserProfile): string {
+  const text = profile.resumeText.trim();
+  if (!text) return "";
+  return text.length > 600 ? `${text.slice(0, 600)}…` : text;
+}
+
 export function buildCoverLetter(job: JobListing, profile: UserProfile): string {
+  const resumeBits = profile.resumeText
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(" ");
+
   return [
     `Dear ${job.company} Hiring Team,`,
     "",
@@ -28,7 +51,11 @@ export function buildCoverLetter(job: JobListing, profile: UserProfile): string 
     "",
     profile.summary,
     "",
-    `My background in ${profile.skills.slice(0, 5).join(", ")} maps well to what you're hiring for, especially around ${job.requirements.slice(0, 3).join(", ")}.`,
+    resumeBits
+      ? `From my resume: ${resumeBits}`
+      : `My background in ${profile.skills.slice(0, 5).join(", ")} maps well to what you're hiring for.`,
+    "",
+    `I'm especially interested in contributing around ${job.requirements.slice(0, 3).join(", ")}.`,
     "",
     "I'd welcome a conversation about how I can help the team ship faster.",
     "",
@@ -44,7 +71,14 @@ export async function runApplicationPipeline(
   profile: UserProfile,
   onProgress: (app: Application) => Promise<void> | void
 ): Promise<Application> {
+  if (!profile.resumeText.trim()) {
+    throw new Error(
+      "Add your resume in Settings before running automation — applications need it."
+    );
+  }
+
   const now = new Date().toISOString();
+  const version = resumeVersionLabel(profile);
   const application: Application = {
     id: randomUUID(),
     jobId: job.id,
@@ -60,7 +94,9 @@ export async function runApplicationPipeline(
     updatedAt: now,
     notes: "",
     coverLetter: buildCoverLetter(job, profile),
-    resumeVersion: "resume-v1",
+    resumeVersion: version,
+    resumeFileName: profile.resumeFileName,
+    resumeExcerpt: resumeExcerpt(profile),
     timeline: [event("queued", `Queued application for ${job.title} at ${job.company}`)],
   };
 
@@ -78,9 +114,14 @@ export async function runApplicationPipeline(
   application.status = "applying";
   application.updatedAt = new Date().toISOString();
   application.timeline.push(
-    event("applying", "Filled application form with profile, resume, and cover letter", {
-      resume: application.resumeVersion,
-    })
+    event(
+      "applying",
+      `Attached resume${profile.resumeFileName ? ` “${profile.resumeFileName}”` : ""} and generated cover letter from your profile`,
+      {
+        resume: application.resumeVersion,
+        resumeChars: profile.resumeText.trim().length,
+      }
+    )
   );
   await onProgress(application);
   await sleep(550);

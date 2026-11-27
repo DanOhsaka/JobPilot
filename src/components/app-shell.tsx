@@ -46,9 +46,18 @@ export function AppShell() {
   async function handleRun() {
     try {
       const result = await runAutomation();
-      toast.success("Automation finished", {
-        description: `Applied to ${result.applied.length} role(s). Replied to ${result.emailsReplied} email(s).`,
-      });
+      const resumeBlocked = (result.notifications as Array<{ title: string }>).some(
+        (n) => n.title.toLowerCase().includes("resume required")
+      );
+      if (resumeBlocked) {
+        toast.error("Add your resume in Settings first", {
+          description: "Automation won’t apply until a resume is saved.",
+        });
+      } else {
+        toast.success("Automation finished", {
+          description: `Applied to ${result.applied.length} role(s). Replied to ${result.emailsReplied} email(s).`,
+        });
+      }
       for (const n of result.notifications.slice(0, 3)) {
         if (n.type === "application_submitted") {
           toast.message(n.title, { description: n.body });

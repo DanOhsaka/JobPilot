@@ -63,10 +63,25 @@ export async function runAutomationCycle(
     data.jobs = searchJobs(data.profile);
     result.searched = matches.length;
 
-    const batch = settings.autoApply
-      ? matches.slice(0, settings.maxApplicationsPerRun)
-      : [];
-    result.skipped = Math.max(0, matches.length - batch.length);
+    const hasResume = Boolean(data.profile.resumeText.trim());
+    if (settings.autoApply && !hasResume) {
+      const n = notify(
+        "automation",
+        "Resume required before applying",
+        "Add your resume in Settings (upload or paste). Automation searched jobs but did not apply."
+      );
+      data.notifications.unshift(n);
+      result.notifications.push(n);
+      result.skipped = matches.length;
+    }
+
+    const batch =
+      settings.autoApply && hasResume
+        ? matches.slice(0, settings.maxApplicationsPerRun)
+        : [];
+    if (hasResume || !settings.autoApply) {
+      result.skipped = Math.max(0, matches.length - batch.length);
+    }
 
     for (const job of batch) {
       const application = await runApplicationPipeline(
@@ -85,7 +100,7 @@ export async function runAutomationCycle(
         const n = notify(
           "application_submitted",
           `Applied to ${application.title}`,
-          `Submitted to ${application.company}. Confirmation ${application.confirmationId}.`,
+          `Submitted to ${application.company} using ${application.resumeVersion}. Confirmation ${application.confirmationId}.`,
           { applicationId: application.id }
         );
         data.notifications.unshift(n);
