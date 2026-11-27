@@ -1,7 +1,9 @@
 import { randomUUID } from "crypto";
 import { generateInboundEmails } from "./gmail/client";
 import {
+  extractEmailAddress,
   fetchJobEmailsFromGmail,
+  isNoReplyAddress,
   resolveGmailCredentials,
   sendGmailReply,
 } from "./gmail/imap";
@@ -212,6 +214,19 @@ export async function runAutomationCycle(
         }
 
         if (settings.autoReplyEmails) {
+          // Never draft or send to noreply / automated bounce addresses
+          if (isNoReplyAddress(email.from)) {
+            email.needsResponse = false;
+            email.labels = Array.from(
+              new Set([
+                ...email.labels.filter((l) => l !== "NEEDS_REPLY"),
+                "FYI",
+                "NO_REPLY_SENDER",
+              ])
+            );
+            continue;
+          }
+
           const app = data.applications.find((a) => a.id === email.applicationId);
           const draft = draftEmailReply(email, data.profile, app);
           const send = !settings.requireReplyApproval;
@@ -220,8 +235,8 @@ export async function runAutomationCycle(
 
           if (send && credentials) {
             try {
-              const to = email.from.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0];
-              if (to) {
+              const to = extractEmailAddress(email.from);
+              if (to && !isNoReplyAddress(to)) {
                 await sendGmailReply({
                   credentials,
                   to,
@@ -248,6 +263,18 @@ export async function runAutomationCycle(
                 );
                 data.notifications.unshift(n);
                 result.notifications.push(n);
+              } else if (to && isNoReplyAddress(to)) {
+                updated = {
+                  ...updated,
+                  needsResponse: false,
+                  labels: Array.from(
+                    new Set([
+                      ...updated.labels.filter((l) => l !== "NEEDS_REPLY"),
+                      "FYI",
+                      "NO_REPLY_SENDER",
+                    ])
+                  ),
+                };
               }
             } catch (error) {
               const n = notify(
@@ -298,6 +325,7 @@ export async function respondToEmail(
   options?: { send?: boolean; customBody?: string }
 ): Promise<EmailMessage | null> {
   let updated: EmailMessage | null = null;
+  let refuseNoReply = false;
 
   await updateStore(async (data) => {
     const email = data.emails.find((e) => e.id === emailId);
@@ -311,38 +339,56 @@ export async function respondToEmail(
     const send = options?.send ?? !data.settings.requireReplyApproval;
     updated = applyReply(email, draft, false);
 
-    if (send) {
+    if (send && isNoReplyAddress(email.from)) {
+      refuseNoReply = true;
+      updated = {
+        ...updated,
+        needsResponse: false,
+        labels: Array.from(
+          new Set([
+            ...updated.labels.filter((l) => l !== "NEEDS_REPLY"),
+            "FYI",
+            "NO_REPLY_SENDER",
+            "DRAFT_READY",
+          ])
+        ),
+      };
+    } else if (send) {
       const credentials = resolveGmailCredentials(data.settings);
       if (credentials) {
-        const to = email.from.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0];
-        if (to) {
+        const to = extractEmailAddress(email.from);
+        if (to && !isNoReplyAddress(to)) {
           await sendGmailReply({
             credentials,
             to,
             subject: email.subject,
             body: draft,
           });
+        } else if (to && isNoReplyAddress(to)) {
+          refuseNoReply = true;
         }
       }
-      updated = applyReply(email, draft, true);
-      if (app) {
-        if (app.status === "awaiting_response") app.status = "interview";
-        app.updatedAt = new Date().toISOString();
-        app.timeline.push({
-          id: randomUUID(),
-          at: new Date().toISOString(),
-          type: "email_replied",
-          message: `Replied to recruiter email: ${email.subject}`,
-        });
+      if (!refuseNoReply) {
+        updated = applyReply(email, draft, true);
+        if (app) {
+          if (app.status === "awaiting_response") app.status = "interview";
+          app.updatedAt = new Date().toISOString();
+          app.timeline.push({
+            id: randomUUID(),
+            at: new Date().toISOString(),
+            type: "email_replied",
+            message: `Replied to recruiter email: ${email.subject}`,
+          });
+        }
+        data.notifications.unshift(
+          notify(
+            "email_replied",
+            `Replied to ${email.company ?? "recruiter"}`,
+            `Sent response for: ${email.subject}`,
+            { emailId, applicationId: email.applicationId }
+          )
+        );
       }
-      data.notifications.unshift(
-        notify(
-          "email_replied",
-          `Replied to ${email.company ?? "recruiter"}`,
-          `Sent response for: ${email.subject}`,
-          { emailId, applicationId: email.applicationId }
-        )
-      );
     }
 
     const idx = data.emails.findIndex((e) => e.id === emailId);
@@ -350,6 +396,12 @@ export async function respondToEmail(
 
     return data;
   });
+
+  if (refuseNoReply) {
+    throw new Error(
+      "This sender looks like a no-reply address — replies would bounce. Draft saved only."
+    );
+  }
 
   return updated;
 }
