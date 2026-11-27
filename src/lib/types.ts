@@ -86,6 +86,8 @@ export type AppNotification = {
   emailId?: string;
 };
 
+export type WorkMode = "remote" | "onsite" | "hybrid";
+
 export type UserProfile = {
   fullName: string;
   email: string;
@@ -100,9 +102,15 @@ export type UserProfile = {
   resumeText: string;
   resumeFileName?: string;
   resumeUploadedAt?: string;
+  /** Role titles to search/apply for — Software Engineer family by default. */
   preferredTitles: string[];
   preferredLocations: string[];
+  /** @deprecated Prefer workModes; kept for older saved profiles. */
   remoteOnly: boolean;
+  /** Allowed work modes — automation only applies when a listing matches one. */
+  workModes?: WorkMode[];
+  /** When true, skip part-time / contract / internship-only listings. */
+  requireFullTime?: boolean;
   preferNewGrad?: boolean;
   minSalary?: number;
 };

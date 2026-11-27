@@ -150,13 +150,18 @@ export function createDefaultData(): AppData {
       resumeText:
         "Alex Rivera — Full Stack Engineer\n\nExperience building product dashboards, automation pipelines, and email workflows. Strong TypeScript, React, and API design background.",
       preferredTitles: [
+        "Software Engineer",
+        "Backend Engineer",
         "Frontend Engineer",
         "Full Stack Engineer",
-        "Software Engineer",
+        "SWE",
+        "New Grad Software Engineer",
         "Automation Engineer",
       ],
       preferredLocations: ["Remote", "Chicago, IL", "Austin, TX"],
       remoteOnly: false,
+      workModes: ["remote", "hybrid", "onsite"],
+      requireFullTime: true,
       preferNewGrad: true,
       minSalary: 110000,
     },
@@ -165,7 +170,7 @@ export function createDefaultData(): AppData {
       autoApply: true,
       maxApplicationsPerRun: 3,
       maxApplicationsPerDay: 20,
-      minMatchScore: 55,
+      minMatchScore: 60,
       gmailWatchEnabled: true,
       autoReplyEmails: true,
       // Personal use: draft replies for your review before anything sends.

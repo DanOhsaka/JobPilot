@@ -183,14 +183,23 @@ function buildSearchQueries(
   query?: string
 ): string[] {
   if (query?.trim()) return [query.trim()];
-  const title = preferredTitles[0] || "software engineer";
-  if (!preferNewGrad) return [title];
-  return [
-    `${title} junior`,
-    "new grad software engineer",
-    "entry level software engineer",
-    "junior developer",
-  ];
+  const titles = (preferredTitles.length ? preferredTitles : ["software engineer"])
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  const primary = titles[0] || "software engineer";
+  if (!preferNewGrad) {
+    return Array.from(new Set([primary, ...titles.slice(1, 3)]));
+  }
+  return Array.from(
+    new Set([
+      `${primary} junior`,
+      "new grad software engineer",
+      "entry level software engineer",
+      "junior developer",
+      ...titles.slice(0, 2),
+    ])
+  );
 }
 
 export async function fetchLiveJobs(options: {

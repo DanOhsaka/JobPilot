@@ -8,7 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import type { AutomationSettings, UserProfile } from "@/lib/types";
+import type { AutomationSettings, UserProfile, WorkMode } from "@/lib/types";
+import { DEFAULT_SE_TITLES } from "@/lib/jobs/match";
 
 export function SettingsPanel({
   settings,
@@ -135,7 +136,7 @@ export function SettingsPanel({
         />
         <ToggleRow
           label="Auto-apply"
-          description="Apply to high-match live listings using your saved resume and track each step"
+          description="Only apply when title, work mode, and resume match % all pass your filters below"
           checked={localSettings.autoApply}
           onCheckedChange={(checked) => updateSettings({ autoApply: checked })}
         />
@@ -145,6 +146,63 @@ export function SettingsPanel({
           checked={localProfile.preferNewGrad !== false}
           onCheckedChange={(checked) => updateProfile({ preferNewGrad: checked })}
         />
+
+        <div className="space-y-3 rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-3">
+          <div>
+            <p className="text-sm font-medium text-slate-900">Work mode filters</p>
+            <p className="text-xs text-slate-500">
+              Run automation only applies to listings that match at least one selected mode
+              (and Full-time when checked). Set these before running.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {(
+              [
+                { id: "remote", label: "Remote" },
+                { id: "hybrid", label: "Hybrid" },
+                { id: "onsite", label: "Onsite" },
+              ] as const
+            ).map((mode) => {
+              const selected = (localProfile.workModes ?? ["remote", "hybrid", "onsite"]).includes(
+                mode.id
+              );
+              return (
+                <label
+                  key={mode.id}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+                >
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-teal-700"
+                    checked={selected}
+                    onChange={(e) => {
+                      const current = new Set<WorkMode>(
+                        localProfile.workModes ?? ["remote", "hybrid", "onsite"]
+                      );
+                      if (e.target.checked) current.add(mode.id);
+                      else current.delete(mode.id);
+                      const next = Array.from(current);
+                      updateProfile({
+                        workModes: next.length ? next : [mode.id],
+                        remoteOnly: next.length === 1 && next[0] === "remote",
+                      });
+                    }}
+                  />
+                  {mode.label}
+                </label>
+              );
+            })}
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800">
+              <input
+                type="checkbox"
+                className="size-4 accent-teal-700"
+                checked={localProfile.requireFullTime !== false}
+                onChange={(e) => updateProfile({ requireFullTime: e.target.checked })}
+              />
+              Full-time
+            </label>
+          </div>
+        </div>
         <ToggleRow
           label="Keep automation running"
           description="Re-run search/apply/Gmail watch on a timer while this tab stays open (plus hourly cron on Vercel)"
@@ -276,7 +334,7 @@ export function SettingsPanel({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="minScore">Minimum match score</Label>
+            <Label htmlFor="minScore">Minimum resume match %</Label>
             <Input
               id="minScore"
               type="number"
@@ -287,6 +345,9 @@ export function SettingsPanel({
                 updateSettings({ minMatchScore: Number(e.target.value) || 0 })
               }
             />
+            <p className="text-xs text-slate-500">
+              Automation skips any role below this resume match percentage (e.g. 60).
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="interval">Continuous interval (minutes)</Label>
@@ -469,7 +530,7 @@ export function SettingsPanel({
           </div>
 
           <div className="space-y-1.5">
-            <Label>Preferred titles (comma-separated)</Label>
+            <Label>Preferred roles (comma-separated)</Label>
             <Input
               value={localProfile.preferredTitles.join(", ")}
               onChange={(e) =>
@@ -481,6 +542,21 @@ export function SettingsPanel({
                 })
               }
             />
+            <p className="text-xs text-slate-500">
+              Centered on Software Engineer and related roles. Run automation never applies
+              to mismatched titles (e.g. Office Assistant). Defaults:{" "}
+              {DEFAULT_SE_TITLES.slice(0, 5).join(", ")}…
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                updateProfile({ preferredTitles: [...DEFAULT_SE_TITLES] })
+              }
+            >
+              Reset to Software Engineer defaults
+            </Button>
           </div>
 
           <Button onClick={() => void handleSave()} disabled={saving || !dirty}>

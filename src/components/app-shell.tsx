@@ -114,9 +114,9 @@ export function AppShell() {
               Your job search, applied and tracked
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-slate-600">
-              Searches live new-grad / entry-level listings, applies with your resume, and
-              updates each application’s timeline as it goes — so you can see what was
-              submitted and what still needs a follow-up.
+              Searches Software Engineer–related roles that match your Settings filters
+              (titles, Remote / Onsite / Full-time, min resume match %), applies with your
+              resume, and tracks each application’s timeline.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

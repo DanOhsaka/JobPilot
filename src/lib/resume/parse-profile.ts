@@ -73,6 +73,8 @@ const TITLE_HINTS = [
   "iOS Engineer",
   "Android Engineer",
   "Platform Engineer",
+  "SWE",
+  "New Grad Software Engineer",
   "SRE",
   "Site Reliability Engineer",
 ];
