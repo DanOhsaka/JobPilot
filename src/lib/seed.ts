@@ -166,7 +166,8 @@ export function createDefaultData(): AppData {
       minMatchScore: 80,
       gmailWatchEnabled: true,
       autoReplyEmails: true,
-      requireReplyApproval: false,
+      // Personal use: draft replies for your review before anything sends.
+      requireReplyApproval: true,
       notifyOnSubmit: true,
       notifyOnEmail: true,
       demoMode: true,

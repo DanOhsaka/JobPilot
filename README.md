@@ -1,8 +1,8 @@
 # ApplyPilot
 
-Search matching jobs, auto-apply, track every application on a dashboard, watch Gmail for recruiter mail that needs a reply, and respond automatically.
+Personal job-application tracker: search matching jobs, auto-apply, document every application on a dashboard, watch Gmail for recruiter mail that needs a reply, and draft responses for you to approve.
 
-Demo mode ships with a local job board and simulated recruiter inbox so you can run the full pipeline without API keys.
+Built for one person — your hunt, your timeline, your inbox. Demo mode ships with a local job board and simulated recruiter inbox so the full pipeline works without API keys.
 
 ## Run locally
 

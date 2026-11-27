@@ -14,9 +14,9 @@ const sans = Source_Sans_3({
 });
 
 export const metadata: Metadata = {
-  title: "ApplyPilot — Job apply automation",
+  title: "ApplyPilot — Personal job application tracker",
   description:
-    "Search and apply to jobs, track every application, watch Gmail for recruiter replies, and auto-respond.",
+    "Your private job hunt dashboard: search and apply, track every application, watch Gmail for recruiter replies, and draft responses.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

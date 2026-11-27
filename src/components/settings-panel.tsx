@@ -84,7 +84,7 @@ export function SettingsPanel({
         />
         <ToggleRow
           label="Require reply approval"
-          description="Keep drafts for review instead of sending"
+          description="Recommended for personal use — save drafts so you review before anything leaves your inbox"
           checked={localSettings.requireReplyApproval}
           onCheckedChange={(checked) =>
             setLocalSettings((s) => ({ ...s, requireReplyApproval: checked }))

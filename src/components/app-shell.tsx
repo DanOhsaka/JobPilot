@@ -95,14 +95,15 @@ export function AppShell() {
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div>
             <p className="text-xs font-semibold tracking-[0.18em] text-teal-800 uppercase">
-              ApplyPilot
+              ApplyPilot · personal tracker
             </p>
             <h1 className="mt-1 font-[family-name:var(--font-display)] text-2xl tracking-tight text-slate-950 sm:text-3xl">
-              Job search, apply, track, reply
+              Your job search, applied and tracked
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-slate-600">
-              Automation searches matching roles, submits applications, documents every
-              step, watches Gmail for recruiter mail, and replies when a response is needed.
+              Built for your own hunt: search and apply, keep every application’s timeline in
+              one place, get notified on submit, and draft Gmail replies to recruiters for you
+              to approve before they send.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
