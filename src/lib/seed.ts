@@ -164,6 +164,7 @@ export function createDefaultData(): AppData {
       autoSearch: true,
       autoApply: true,
       maxApplicationsPerRun: 3,
+      maxApplicationsPerDay: 20,
       minMatchScore: 55,
       gmailWatchEnabled: true,
       autoReplyEmails: true,
@@ -172,10 +173,13 @@ export function createDefaultData(): AppData {
       notifyOnSubmit: true,
       notifyOnEmail: true,
       demoMode: false,
+      continuousEnabled: false,
+      continuousIntervalMinutes: 30,
     },
     jobs: [],
     applications: [],
     emails: [],
     notifications: [],
+    applicationsToday: 0,
   };
 }

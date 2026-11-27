@@ -11,8 +11,9 @@ import {
   Settings2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ApplicationsPanel } from "@/components/applications-panel";
+import { ContinuousRunner } from "@/components/continuous-runner";
 import { EmailsPanel } from "@/components/emails-panel";
 import { JobsPanel } from "@/components/jobs-panel";
 import { NotificationsDrawer } from "@/components/notifications-drawer";
@@ -37,6 +38,8 @@ export function AppShell() {
   } = useAppData();
   const [tab, setTab] = useState("applications");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+
+  const stableRun = useCallback(() => runAutomation(), [runAutomation]);
 
   const unread = useMemo(
     () => data?.notifications.filter((n) => !n.read).length ?? 0,
@@ -146,6 +149,33 @@ export function AppShell() {
       </header>
 
       <main className="relative mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+        <ContinuousRunner
+          settings={data.settings}
+          enabled={!running}
+          onRan={stableRun}
+        />
+
+        {data.settings.continuousEnabled ? (
+          <div className="flex flex-col gap-1 rounded-2xl border border-teal-800/15 bg-teal-50/80 px-4 py-3 text-sm text-teal-950 sm:flex-row sm:items-center sm:justify-between">
+            <p>
+              Continuous mode on — re-runs every{" "}
+              <span className="font-semibold">
+                {data.settings.continuousIntervalMinutes} min
+              </span>{" "}
+              while this tab is open
+              {data.nextScheduledRun
+                ? ` · next around ${formatDistanceToNow(new Date(data.nextScheduledRun), { addSuffix: true })}`
+                : ""}
+              . Today: {data.applicationsToday ?? 0}/
+              {data.settings.maxApplicationsPerDay} applies.
+            </p>
+            <p className="text-xs text-teal-800/80">
+              Keep this tab open for the timer. On Vercel, hourly cron also ticks
+              `/api/cron/tick`.
+            </p>
+          </div>
+        ) : null}
+
         <OverviewStats data={data} />
 
         <div className="rounded-2xl bg-white/80 p-2 shadow-sm ring-1 ring-slate-900/5 backdrop-blur">
@@ -162,6 +192,15 @@ export function AppShell() {
                 <TabsTrigger value="emails" className="gap-1.5">
                   <Mail className="size-3.5" />
                   Gmail
+                  {data.emails.filter((e) => e.needsResponse && !e.responded).length >
+                  0 ? (
+                    <span className="ml-1 inline-flex min-w-4 items-center justify-center rounded-full bg-teal-700 px-1 text-[10px] font-semibold text-white">
+                      {
+                        data.emails.filter((e) => e.needsResponse && !e.responded)
+                          .length
+                      }
+                    </span>
+                  ) : null}
                 </TabsTrigger>
                 <TabsTrigger value="settings" className="gap-1.5">
                   <Settings2 className="size-3.5" />

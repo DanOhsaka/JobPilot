@@ -142,26 +142,32 @@ export function SettingsPanel({
           onCheckedChange={(checked) => updateProfile({ preferNewGrad: checked })}
         />
         <ToggleRow
+          label="Keep automation running"
+          description="Re-run search/apply/Gmail watch on a timer while this tab stays open (plus hourly cron on Vercel)"
+          checked={localSettings.continuousEnabled}
+          onCheckedChange={(checked) => updateSettings({ continuousEnabled: checked })}
+        />
+        <ToggleRow
           label="Demo recruiter inbox"
-          description="Simulate Gmail threads for practice (turn off when using live job search)"
+          description="Simulate Gmail threads if no Gmail app password is configured"
           checked={localSettings.demoMode}
           onCheckedChange={(checked) => updateSettings({ demoMode: checked })}
         />
         <ToggleRow
           label="Watch Gmail"
-          description="Scan for job-application threads that need a reply"
+          description="Scan your inbox for job-application emails and draft context-aware replies"
           checked={localSettings.gmailWatchEnabled}
           onCheckedChange={(checked) => updateSettings({ gmailWatchEnabled: checked })}
         />
         <ToggleRow
           label="Auto-reply emails"
-          description="Draft and send recruiter responses"
+          description="Draft replies from email context; send only if approval is off and Gmail is connected"
           checked={localSettings.autoReplyEmails}
           onCheckedChange={(checked) => updateSettings({ autoReplyEmails: checked })}
         />
         <ToggleRow
           label="Require reply approval"
-          description="Recommended for personal use — save drafts so you review before anything leaves your inbox"
+          description="Recommended — keep drafts for you to review in Gmail tab before sending"
           checked={localSettings.requireReplyApproval}
           onCheckedChange={(checked) => updateSettings({ requireReplyApproval: checked })}
         />
@@ -193,6 +199,19 @@ export function SettingsPanel({
             />
           </div>
           <div className="space-y-1.5">
+            <Label htmlFor="maxDay">Max applications / day</Label>
+            <Input
+              id="maxDay"
+              type="number"
+              min={1}
+              max={100}
+              value={localSettings.maxApplicationsPerDay ?? 20}
+              onChange={(e) =>
+                updateSettings({ maxApplicationsPerDay: Number(e.target.value) || 1 })
+              }
+            />
+          </div>
+          <div className="space-y-1.5">
             <Label htmlFor="minScore">Minimum match score</Label>
             <Input
               id="minScore"
@@ -204,6 +223,64 @@ export function SettingsPanel({
                 updateSettings({ minMatchScore: Number(e.target.value) || 0 })
               }
             />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="interval">Continuous interval (minutes)</Label>
+            <Input
+              id="interval"
+              type="number"
+              min={5}
+              max={240}
+              value={localSettings.continuousIntervalMinutes ?? 30}
+              onChange={(e) =>
+                updateSettings({
+                  continuousIntervalMinutes: Math.max(5, Number(e.target.value) || 30),
+                })
+              }
+            />
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-lg border border-slate-100 bg-slate-50/80 p-3">
+          <div>
+            <p className="text-sm font-medium text-slate-900">Gmail connection</p>
+            <p className="text-xs text-slate-500">
+              Create a Google{" "}
+              <a
+                className="underline"
+                href="https://myaccount.google.com/apppasswords"
+                target="_blank"
+                rel="noreferrer"
+              >
+                App Password
+              </a>{" "}
+              (2FA required). For Vercel, also set env vars{" "}
+              <code className="text-[11px]">GMAIL_USER</code> and{" "}
+              <code className="text-[11px]">GMAIL_APP_PASSWORD</code> so it survives
+              restarts.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="gmailUser">Gmail address</Label>
+              <Input
+                id="gmailUser"
+                type="email"
+                placeholder="you@gmail.com"
+                value={localSettings.gmailUser ?? ""}
+                onChange={(e) => updateSettings({ gmailUser: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="gmailPass">Gmail app password</Label>
+              <Input
+                id="gmailPass"
+                type="password"
+                placeholder="16-character app password"
+                value={localSettings.gmailAppPassword ?? ""}
+                onChange={(e) => updateSettings({ gmailAppPassword: e.target.value })}
+              />
+            </div>
           </div>
         </div>
       </section>

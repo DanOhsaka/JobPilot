@@ -1,5 +1,10 @@
 import { randomUUID } from "crypto";
 import { generateInboundEmails } from "./gmail/client";
+import {
+  fetchJobEmailsFromGmail,
+  resolveGmailCredentials,
+  sendGmailReply,
+} from "./gmail/imap";
 import { applyReply, draftEmailReply } from "./gmail/responder";
 import { runApplicationPipeline } from "./jobs/apply";
 import { searchJobs } from "./jobs/search";
@@ -28,6 +33,10 @@ function notify(
   };
 }
 
+function dayKey(d = new Date()): string {
+  return d.toISOString().slice(0, 10);
+}
+
 export type AutomationResult = {
   searched: number;
   applied: Application[];
@@ -35,7 +44,10 @@ export type AutomationResult = {
   emailsScanned: number;
   emailsNeedingResponse: number;
   emailsReplied: number;
+  emailsDrafted: number;
   notifications: AppNotification[];
+  continuousEnabled: boolean;
+  nextScheduledRun?: string;
 };
 
 export async function runAutomationCycle(
@@ -48,12 +60,21 @@ export async function runAutomationCycle(
     emailsScanned: 0,
     emailsNeedingResponse: 0,
     emailsReplied: 0,
+    emailsDrafted: 0,
     notifications: [],
+    continuousEnabled: false,
   };
 
   await updateStore(async (data) => {
     const settings = { ...data.settings, ...overrides };
     data.settings = settings;
+    result.continuousEnabled = settings.continuousEnabled;
+
+    const today = dayKey();
+    if (data.applicationsDayKey !== today) {
+      data.applicationsDayKey = today;
+      data.applicationsToday = 0;
+    }
 
     const existingJobIds = new Set(data.applications.map((a) => a.jobId));
     const liveJobs = await searchJobs(data.profile, {
@@ -68,24 +89,41 @@ export async function runAutomationCycle(
     result.searched = matches.length;
 
     const hasResume = Boolean(data.profile.resumeText.trim());
+    const remainingToday = Math.max(
+      0,
+      (settings.maxApplicationsPerDay ?? 20) - (data.applicationsToday ?? 0)
+    );
+
     if (settings.autoApply && !hasResume) {
       const n = notify(
         "automation",
         "Resume required before applying",
-        "Add your resume in Settings (upload or paste). Automation searched jobs but did not apply."
+        "Add your resume in Settings. Automation searched jobs but did not apply."
+      );
+      data.notifications.unshift(n);
+      result.notifications.push(n);
+      result.skipped = matches.length;
+    } else if (settings.autoApply && remainingToday <= 0) {
+      const n = notify(
+        "automation",
+        "Daily apply limit reached",
+        `Already applied to ${data.applicationsToday} roles today (limit ${settings.maxApplicationsPerDay}). Tracking and Gmail watch continue.`
       );
       data.notifications.unshift(n);
       result.notifications.push(n);
       result.skipped = matches.length;
     }
 
+    const batchSize = Math.min(
+      settings.maxApplicationsPerRun,
+      remainingToday,
+      matches.length
+    );
     const batch =
-      settings.autoApply && hasResume
-        ? matches.slice(0, settings.maxApplicationsPerRun)
+      settings.autoApply && hasResume && remainingToday > 0
+        ? matches.slice(0, batchSize)
         : [];
-    if (hasResume || !settings.autoApply) {
-      result.skipped = Math.max(0, matches.length - batch.length);
-    }
+    result.skipped = Math.max(0, matches.length - batch.length);
 
     for (const job of batch) {
       const application = await runApplicationPipeline(
@@ -99,6 +137,7 @@ export async function runAutomationCycle(
       );
 
       result.applied.push(application);
+      data.applicationsToday = (data.applicationsToday ?? 0) + 1;
 
       if (settings.notifyOnSubmit) {
         const n = notify(
@@ -112,17 +151,47 @@ export async function runAutomationCycle(
       }
     }
 
-    if (settings.gmailWatchEnabled && settings.demoMode) {
-      // Demo inbox only — real Gmail needs OAuth.
-      if (result.applied.length > 0 || data.applications.length > 0) {
-        const inbound = generateInboundEmails(
-          data.applications,
-          data.profile,
-          data.emails,
-          { preferNeedsResponse: result.applied.length > 0 }
-        );
-        for (const email of inbound) {
-          data.emails.unshift(email);
+    // Gmail: real IMAP when credentials exist; demo inbox only if demoMode.
+    if (settings.gmailWatchEnabled) {
+      const credentials = resolveGmailCredentials(settings);
+      if (credentials) {
+        try {
+          const existingIds = new Set(data.emails.map((e) => e.id));
+          const inbound = await fetchJobEmailsFromGmail(
+            credentials,
+            data.applications,
+            existingIds
+          );
+          for (const email of inbound) data.emails.unshift(email);
+          if (inbound.length) {
+            const n = notify(
+              "automation",
+              `Gmail: found ${inbound.length} job-related email(s)`,
+              "Matched against your applications and queued drafts where a reply is needed."
+            );
+            data.notifications.unshift(n);
+            result.notifications.push(n);
+          }
+        } catch (error) {
+          const n = notify(
+            "automation",
+            "Gmail watch failed",
+            error instanceof Error
+              ? error.message
+              : "Could not connect to Gmail. Check app password / env vars."
+          );
+          data.notifications.unshift(n);
+          result.notifications.push(n);
+        }
+      } else if (settings.demoMode) {
+        if (result.applied.length > 0 || data.applications.length > 0) {
+          const inbound = generateInboundEmails(
+            data.applications,
+            data.profile,
+            data.emails,
+            { preferNeedsResponse: result.applied.length > 0 }
+          );
+          for (const email of inbound) data.emails.unshift(email);
         }
       }
 
@@ -146,34 +215,57 @@ export async function runAutomationCycle(
           const app = data.applications.find((a) => a.id === email.applicationId);
           const draft = draftEmailReply(email, data.profile, app);
           const send = !settings.requireReplyApproval;
-          const updated = applyReply(email, draft, send);
+          let updated = applyReply(email, draft, false);
+          result.emailsDrafted += 1;
+
+          if (send && credentials) {
+            try {
+              const to = email.from.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0];
+              if (to) {
+                await sendGmailReply({
+                  credentials,
+                  to,
+                  subject: email.subject,
+                  body: draft,
+                });
+                updated = applyReply(email, draft, true);
+                result.emailsReplied += 1;
+                if (app) {
+                  if (app.status === "awaiting_response") app.status = "interview";
+                  app.updatedAt = new Date().toISOString();
+                  app.timeline.push({
+                    id: randomUUID(),
+                    at: new Date().toISOString(),
+                    type: "email_replied",
+                    message: `Auto-replied via Gmail: ${email.subject}`,
+                  });
+                }
+                const n = notify(
+                  "email_replied",
+                  `Replied to ${email.company ?? "recruiter"}`,
+                  `Sent response for: ${email.subject}`,
+                  { emailId: email.id, applicationId: email.applicationId }
+                );
+                data.notifications.unshift(n);
+                result.notifications.push(n);
+              }
+            } catch (error) {
+              const n = notify(
+                "automation",
+                "Gmail send failed — draft saved",
+                error instanceof Error ? error.message : "Could not send reply"
+              );
+              data.notifications.unshift(n);
+              result.notifications.push(n);
+            }
+          } else if (send && !credentials) {
+            // Demo / no credentials: mark replied locally only
+            updated = applyReply(email, draft, true);
+            result.emailsReplied += 1;
+          }
+
           const idx = data.emails.findIndex((e) => e.id === email.id);
           if (idx >= 0) data.emails[idx] = updated;
-
-          if (send) {
-            result.emailsReplied += 1;
-            if (app) {
-              app.status = "interview";
-              app.updatedAt = new Date().toISOString();
-              app.timeline.push({
-                id: randomUUID(),
-                at: new Date().toISOString(),
-                type: "email_replied",
-                message: `Auto-replied to recruiter email: ${email.subject}`,
-              });
-              app.notes = [app.notes, `Auto-replied on ${new Date().toLocaleString()}`]
-                .filter(Boolean)
-                .join("\n");
-            }
-            const n = notify(
-              "email_replied",
-              `Replied to ${email.company ?? "recruiter"}`,
-              `Sent response for: ${email.subject}`,
-              { emailId: email.id, applicationId: email.applicationId }
-            );
-            data.notifications.unshift(n);
-            result.notifications.push(n);
-          }
         }
       }
     }
@@ -181,12 +273,20 @@ export async function runAutomationCycle(
     const runNote = notify(
       "automation",
       "Automation run finished",
-      `Searched ${result.searched} new matches, applied to ${result.applied.length}, replied to ${result.emailsReplied} email(s).`
+      `Searched ${result.searched} matches, applied to ${result.applied.length}, drafted ${result.emailsDrafted} email(s), sent ${result.emailsReplied}.`
     );
     data.notifications.unshift(runNote);
     result.notifications.push(runNote);
     data.lastAutomationRun = new Date().toISOString();
-    data.notifications = data.notifications.slice(0, 100);
+    if (settings.continuousEnabled) {
+      const mins = Math.max(5, settings.continuousIntervalMinutes || 30);
+      data.nextScheduledRun = new Date(Date.now() + mins * 60_000).toISOString();
+      result.nextScheduledRun = data.nextScheduledRun;
+    } else {
+      data.nextScheduledRun = undefined;
+    }
+    data.notifications = data.notifications.slice(0, 120);
+    data.emails = data.emails.slice(0, 200);
     return data;
   });
 
@@ -199,7 +299,7 @@ export async function respondToEmail(
 ): Promise<EmailMessage | null> {
   let updated: EmailMessage | null = null;
 
-  await updateStore((data) => {
+  await updateStore(async (data) => {
     const email = data.emails.find((e) => e.id === emailId);
     if (!email) return data;
 
@@ -209,14 +309,24 @@ export async function respondToEmail(
       email.responseDraft ||
       draftEmailReply(email, data.profile, app);
     const send = options?.send ?? !data.settings.requireReplyApproval;
-    updated = applyReply(email, draft, send);
-
-    const idx = data.emails.findIndex((e) => e.id === emailId);
-    if (idx >= 0) data.emails[idx] = updated;
+    updated = applyReply(email, draft, false);
 
     if (send) {
+      const credentials = resolveGmailCredentials(data.settings);
+      if (credentials) {
+        const to = email.from.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0];
+        if (to) {
+          await sendGmailReply({
+            credentials,
+            to,
+            subject: email.subject,
+            body: draft,
+          });
+        }
+      }
+      updated = applyReply(email, draft, true);
       if (app) {
-        app.status = "interview";
+        if (app.status === "awaiting_response") app.status = "interview";
         app.updatedAt = new Date().toISOString();
         app.timeline.push({
           id: randomUUID(),
@@ -234,6 +344,9 @@ export async function respondToEmail(
         )
       );
     }
+
+    const idx = data.emails.findIndex((e) => e.id === emailId);
+    if (idx >= 0) data.emails[idx] = updated;
 
     return data;
   });

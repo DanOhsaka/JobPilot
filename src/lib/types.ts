@@ -111,6 +111,7 @@ export type AutomationSettings = {
   autoSearch: boolean;
   autoApply: boolean;
   maxApplicationsPerRun: number;
+  maxApplicationsPerDay: number;
   minMatchScore: number;
   gmailWatchEnabled: boolean;
   autoReplyEmails: boolean;
@@ -118,6 +119,11 @@ export type AutomationSettings = {
   notifyOnSubmit: boolean;
   notifyOnEmail: boolean;
   demoMode: boolean;
+  continuousEnabled: boolean;
+  continuousIntervalMinutes: number;
+  gmailUser?: string;
+  /** Gmail App Password — prefer Vercel env GMAIL_APP_PASSWORD for durability */
+  gmailAppPassword?: string;
 };
 
 export type AppData = {
@@ -128,4 +134,7 @@ export type AppData = {
   emails: EmailMessage[];
   notifications: AppNotification[];
   lastAutomationRun?: string;
+  nextScheduledRun?: string;
+  applicationsDayKey?: string;
+  applicationsToday?: number;
 };

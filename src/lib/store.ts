@@ -50,6 +50,16 @@ async function writeToDisk(file: string, data: AppData): Promise<boolean> {
 function normalizeData(data: AppData): AppData {
   if (data.profile.preferNewGrad === undefined) data.profile.preferNewGrad = true;
   if (data.settings.minMatchScore > 65) data.settings.minMatchScore = 55;
+  if (data.settings.maxApplicationsPerDay === undefined) {
+    data.settings.maxApplicationsPerDay = 20;
+  }
+  if (data.settings.continuousEnabled === undefined) {
+    data.settings.continuousEnabled = false;
+  }
+  if (data.settings.continuousIntervalMinutes === undefined) {
+    data.settings.continuousIntervalMinutes = 30;
+  }
+  if (data.applicationsToday === undefined) data.applicationsToday = 0;
   return data;
 }
 

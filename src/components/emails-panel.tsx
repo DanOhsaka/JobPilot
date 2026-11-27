@@ -48,8 +48,9 @@ export function EmailsPanel({
       <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center">
         <p className="font-medium text-slate-800">Gmail inbox is quiet</p>
         <p className="mt-1 text-sm text-slate-500">
-          After applications are submitted, the watcher pulls recruiter mail and flags
-          anything that needs a response.
+          Connect Gmail in Settings (address + app password), enable Watch Gmail, then
+          run automation. Job-related threads are matched to applications and get a
+          context-aware draft for you to approve.
         </p>
       </div>
     );

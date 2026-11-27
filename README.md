@@ -1,8 +1,6 @@
-# ApplyPilot
+# ApplyPilot (JobPilot)
 
-Personal job-application tracker: search matching jobs, auto-apply, document every application on a dashboard, watch Gmail for recruiter mail that needs a reply, and draft responses for you to approve.
-
-Built for one person — your hunt, your timeline, your inbox. Demo mode ships with a local job board and simulated recruiter inbox so the full pipeline works without API keys.
+Personal job-application automation: search matching new-grad / entry-level roles, apply with your resume, track every application timeline, keep the loop running for long periods, and watch Gmail for recruiter mail with context-aware reply drafts (approval before send by default).
 
 ## Run locally
 
@@ -13,47 +11,57 @@ npm run dev
 
 Open [http://127.0.0.1:43127](http://127.0.0.1:43127).
 
-### Terminal automation
-
-With the dev server running:
+### One-shot automation
 
 ```bash
 npm run automate
 ```
 
-That hits `POST /api/automation/run`, which:
+Or click **Run automation** in the UI.
 
-1. Scores openings against your profile
-2. Applies to the top matches (respecting max/run + min score)
-3. Documents each step on the application timeline
-4. Notifies when applications are submitted
-5. Scans Gmail (demo inbox) for threads that need a response
-6. Drafts/sends replies and updates application status
+### Continuous / long-running mode
 
-## What you can see
+1. Open **Settings** → turn on **Keep automation running**.
+2. Set **Continuous interval (minutes)** (default 30) and **Max applications / day**.
+3. Leave the ApplyPilot tab open — the browser timer re-runs search, apply, tracking, and Gmail watch.
+4. On Vercel, `vercel.json` also schedules hourly `GET /api/cron/tick` (only runs when continuous mode is on, or pass `?force=1`).
 
-- **Applications** — filterable list with live status, timeline, cover letter, notes
-- **Search** — ranked openings and which ones already got applications
-- **Gmail** — recruiter threads, drafts, one-click send
-- **Settings** — profile, auto-apply limits, auto-reply vs approval mode, notifications
-- **Alerts** — submission and email notifications
+Optional env for cron protection:
 
-## Prompt for your AI / terminal
-
-Use this when you want another agent or shell session to drive ApplyPilot:
-
-```text
-Run ApplyPilot automation against the local server at http://127.0.0.1:43127.
-1) Ensure `npm run dev` is up on port 43127.
-2) Execute `npm run automate` (or POST /api/automation/run).
-3) Summarize which jobs were applied to, confirmation IDs, emails that needed replies, and whether replies were sent.
-4) If I ask “show my applications”, fetch GET /api/applications and present status, company, title, last update, and timeline highlights.
-5) If I ask about Gmail, fetch GET /api/emails?needsResponse=true and show subjects that still need attention.
-Do not invent applications — only report store/API data.
 ```
+CRON_SECRET=your-secret
+```
+
+Call with `Authorization: Bearer …` or `?secret=…`.
+
+### Gmail (real inbox)
+
+1. Enable 2FA on Google → create an [App Password](https://myaccount.google.com/apppasswords).
+2. In **Settings**, set **Gmail address** + **Gmail app password**, enable **Watch Gmail** and **Auto-reply emails**.
+3. Leave **Require reply approval** on so drafts appear in the Gmail tab for you to edit/send.
+
+For Vercel durability (recommended), set:
+
+```
+GMAIL_USER=you@gmail.com
+GMAIL_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx
+```
+
+Replies are drafted from email context (scheduling, assessment, interview, offer, materials, rejection, confirmation, general). With approval on, nothing is sent until you confirm in the Gmail tab.
+
+## What each run does
+
+1. Searches live boards (Remotive / Arbeitnow / RemoteOK) scored to your resume profile
+2. Applies up to max/run and max/day, writing timeline events as it goes
+3. Notifies on submit
+4. Fetches job-related Gmail (IMAP) when credentials exist; demo inbox if Demo mode is on
+5. Drafts (and optionally sends) context-aware replies; updates application status
+
+## Honest limits
+
+LinkedIn / Indeed / Greenhouse CAPTCHA-gated forms cannot be fully auto-submitted from a personal browserless deploy. ApplyPilot applies where the board allows a direct apply URL / public API path, and always records the attempt on your dashboard so you can finish manual steps when needed.
 
 ## Notes
 
-- Persistence lives in `data/store.json` (created on first request).
-- Toggle **Require reply approval** in Settings if you want drafts instead of auto-send.
-- Real LinkedIn/Indeed/Gmail OAuth connectors can plug into the same automation cycle later; demo mode is intentional so the product works immediately.
+- Persistence: `data/store.json` locally; on Vercel, `/tmp` + in-memory (ephemeral across cold starts — re-upload resume / re-enter Gmail after redeploys, or use env vars for Gmail).
+- Prefer env vars for secrets; Settings fields are convenience for local use.
