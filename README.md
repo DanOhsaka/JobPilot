@@ -24,7 +24,7 @@ Or click **Run automation** in the UI.
 1. Open **Settings** → turn on **Keep automation running**.
 2. Set **Continuous interval (minutes)** (default 30) and **Max applications / day**.
 3. Leave the ApplyPilot tab open — the browser timer re-runs search, apply, tracking, and Gmail watch.
-4. On Vercel, `vercel.json` also schedules hourly `GET /api/cron/tick` (only runs when continuous mode is on, or pass `?force=1`).
+4. On Vercel (Hobby), `vercel.json` schedules a **daily** `GET /api/cron/tick` (Hobby only allows one cron run per day). Keep the tab open for more frequent runs. Cron only applies when continuous mode is on, or pass `?force=1`.
 
 Optional env for cron protection:
 
