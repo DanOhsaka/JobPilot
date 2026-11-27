@@ -137,4 +137,6 @@ export type AppData = {
   nextScheduledRun?: string;
   applicationsDayKey?: string;
   applicationsToday?: number;
+  /** ISO timestamp of last durable write — used to reconcile browser cache vs server. */
+  savedAt?: string;
 };

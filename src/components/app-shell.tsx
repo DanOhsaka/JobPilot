@@ -29,6 +29,7 @@ export function AppShell() {
     loading,
     error,
     running,
+    refresh,
     runAutomation,
     saveSettings,
     markNotificationsRead,
@@ -232,6 +233,7 @@ export function AppShell() {
                 settings={data.settings}
                 profile={data.profile}
                 onSave={saveSettings}
+                onRefresh={refresh}
               />
             </TabsContent>
           </Tabs>

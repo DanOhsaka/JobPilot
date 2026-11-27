@@ -24,7 +24,7 @@ Or click **Run automation** in the UI.
 1. Open **Settings** → turn on **Keep automation running**.
 2. Set **Continuous interval (minutes)** (default 30) and **Max applications / day**.
 3. Leave the ApplyPilot tab open — the browser timer re-runs search, apply, tracking, and Gmail watch.
-4. On Vercel, `vercel.json` also schedules hourly `GET /api/cron/tick` (only runs when continuous mode is on, or pass `?force=1`).
+4. On Vercel, `vercel.json` also schedules daily `GET /api/cron/tick` (Hobby plan limit; only runs when continuous mode is on, or pass `?force=1`).
 
 Optional env for cron protection:
 
@@ -61,7 +61,27 @@ Replies are drafted from email context (scheduling, assessment, interview, offer
 
 LinkedIn / Indeed / Greenhouse CAPTCHA-gated forms cannot be fully auto-submitted from a personal browserless deploy. ApplyPilot applies where the board allows a direct apply URL / public API path, and always records the attempt on your dashboard so you can finish manual steps when needed.
 
-## Notes
+## Persistence
 
-- Persistence: `data/store.json` locally; on Vercel, `/tmp` + in-memory (ephemeral across cold starts — re-upload resume / re-enter Gmail after redeploys, or use env vars for Gmail).
-- Prefer env vars for secrets; Settings fields are convenience for local use.
+| Environment | Behavior |
+|---|---|
+| **Local** | `data/store.json` on disk (survives restarts). |
+| **Vercel / serverless** | In-memory + `/tmp` (ephemeral across cold starts). |
+| **Browser** | After every successful save/load, profile, settings, resume, and app state are cached in `localStorage`. On hard refresh, if the server returns seed/empty data, the UI restores from that cache and **PUTs** it back to the server so automation in that browser session keeps working. |
+| **Optional remote DB** | Set free Upstash Redis **or** Vercel KV env vars for server-side durability across cold starts (recommended for cron without an open tab): |
+
+```
+# Upstash Redis (free tier) — or Vercel KV (same API)
+UPSTASH_REDIS_REST_URL=https://….upstash.io
+UPSTASH_REDIS_REST_TOKEN=…
+
+# alternatively:
+KV_REST_API_URL=…
+KV_REST_API_TOKEN=…
+```
+
+**Practical guidance for Vercel**
+
+1. Save profile / Gmail / resume in Settings — hard refresh will keep them via browser `localStorage`.
+2. Still set `GMAIL_USER` / `GMAIL_APP_PASSWORD` so **server cron** can watch Gmail when no browser is open.
+3. Optionally add Upstash/KV so the server itself remembers applications and settings between cold starts.

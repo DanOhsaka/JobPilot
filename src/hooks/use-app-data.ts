@@ -1,29 +1,102 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  clearClientCache,
+  isSeedLike,
+  readClientCache,
+  shouldPreferClientCache,
+  writeClientCache,
+} from "@/lib/client-cache";
 import type { AppData, AutomationSettings, UserProfile } from "@/lib/types";
+
+function stripPersistenceMeta(json: AppData & { _persistence?: unknown }): AppData {
+  const { _persistence: _, ...rest } = json;
+  return rest;
+}
 
 export function useAppData(pollMs = 2500) {
   const [data, setData] = useState<AppData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const hydrateAttempted = useRef(false);
+  const hydrating = useRef(false);
+
+  const applyData = useCallback((next: AppData, persistLocal = true) => {
+    setData(next);
+    if (!persistLocal) return;
+    // Never clobber a real local cache with ephemeral seed from a cold start.
+    if (isSeedLike(next)) {
+      const existing = readClientCache();
+      if (existing && !isSeedLike(existing)) return;
+    }
+    writeClientCache(next);
+  }, []);
+
+  const pushLocalToServer = useCallback(async (local: AppData) => {
+    if (hydrating.current) return;
+    hydrating.current = true;
+    try {
+      const res = await fetch("/api/state", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(local),
+      });
+      if (!res.ok) throw new Error("Failed to restore state");
+      const json = stripPersistenceMeta((await res.json()) as AppData);
+      applyData(json);
+    } catch (err) {
+      console.warn("Could not rehydrate server from localStorage", err);
+      // Still show local data in the UI so refresh keeps settings visible.
+      applyData(local);
+    } finally {
+      hydrating.current = false;
+    }
+  }, [applyData]);
 
   const refresh = useCallback(async () => {
     try {
       const res = await fetch("/api/state", { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to load state");
-      const json = (await res.json()) as AppData;
-      setData(json);
+      const json = stripPersistenceMeta((await res.json()) as AppData);
+      const local = readClientCache();
+
+      if (
+        local &&
+        shouldPreferClientCache(json, local) &&
+        !hydrateAttempted.current
+      ) {
+        hydrateAttempted.current = true;
+        applyData(local);
+        void pushLocalToServer(local);
+      } else if (local && shouldPreferClientCache(json, local) && hydrating.current) {
+        // Keep showing local while restore is in flight.
+        applyData(local);
+      } else {
+        applyData(json);
+      }
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load");
+      const local = readClientCache();
+      if (local) {
+        applyData(local);
+        setError(null);
+      } else {
+        setError(err instanceof Error ? err.message : "Failed to load");
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyData, pushLocalToServer]);
 
   useEffect(() => {
+    // Paint from localStorage immediately so hard refresh doesn't flash seed.
+    const local = readClientCache();
+    if (local && !isSeedLike(local)) {
+      setData(local);
+      setLoading(false);
+    }
     void refresh();
     const id = setInterval(() => void refresh(), pollMs);
     return () => clearInterval(id);
@@ -56,6 +129,24 @@ export function useAppData(pollMs = 2500) {
         body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error("Failed to save settings");
+      const saved = (await res.json()) as {
+        settings: AutomationSettings;
+        profile: UserProfile;
+      };
+      // Optimistically merge into local cache so hard refresh keeps the save
+      // even if the serverless memory store dies before the next poll.
+      setData((prev) => {
+        if (!prev) return prev;
+        const next: AppData = {
+          ...prev,
+          settings: saved.settings,
+          profile: saved.profile,
+          savedAt: new Date().toISOString(),
+        };
+        writeClientCache(next);
+        return next;
+      });
+      hydrateAttempted.current = false;
       await refresh();
     },
     [refresh]
@@ -98,6 +189,8 @@ export function useAppData(pollMs = 2500) {
   );
 
   const resetDemo = useCallback(async () => {
+    clearClientCache();
+    hydrateAttempted.current = false;
     await fetch("/api/reset", { method: "POST" });
     await refresh();
   }, [refresh]);

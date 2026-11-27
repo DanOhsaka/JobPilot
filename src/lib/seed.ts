@@ -181,5 +181,6 @@ export function createDefaultData(): AppData {
     emails: [],
     notifications: [],
     applicationsToday: 0,
+    savedAt: new Date(0).toISOString(),
   };
 }

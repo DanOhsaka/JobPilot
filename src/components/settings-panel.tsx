@@ -14,6 +14,7 @@ export function SettingsPanel({
   settings,
   profile,
   onSave,
+  onRefresh,
 }: {
   settings: AutomationSettings;
   profile: UserProfile;
@@ -21,6 +22,8 @@ export function SettingsPanel({
     settings?: Partial<AutomationSettings>;
     profile?: Partial<UserProfile>;
   }) => Promise<void>;
+  /** Called after resume upload so the parent can refresh + cache localStorage. */
+  onRefresh?: () => Promise<void>;
 }) {
   const [localSettings, setLocalSettings] = useState(settings);
   const [localProfile, setLocalProfile] = useState(profile);
@@ -81,6 +84,7 @@ export function SettingsPanel({
         lastSyncedResumeAt.current = json.profile.resumeUploadedAt;
         setDirty(false);
       }
+      await onRefresh?.();
       toast.success(`Resume uploaded: ${file.name}`, {
         description: json.filledFromResume?.fullName
           ? `Profile updated for ${json.filledFromResume.fullName} · ${json.chars?.toLocaleString() ?? 0} characters`
