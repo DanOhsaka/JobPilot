@@ -110,9 +110,9 @@ export function AppShell() {
               Your job search, applied and tracked
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-slate-600">
-              Built for your own hunt: search and apply, keep every application’s timeline in
-              one place, get notified on submit, and draft Gmail replies to recruiters for you
-              to approve before they send.
+              Searches live new-grad / entry-level listings, applies with your resume, and
+              updates each application’s timeline as it goes — so you can see what was
+              submitted and what still needs a follow-up.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

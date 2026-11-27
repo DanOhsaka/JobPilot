@@ -56,11 +56,15 @@ export async function runAutomationCycle(
     data.settings = settings;
 
     const existingJobIds = new Set(data.applications.map((a) => a.jobId));
-    const matches = searchJobs(data.profile, {
-      minScore: settings.minMatchScore,
-    }).filter((job) => !existingJobIds.has(job.id));
+    const liveJobs = await searchJobs(data.profile, {
+      minScore: 0,
+      allowDemoFallback: settings.demoMode,
+    });
+    data.jobs = liveJobs;
 
-    data.jobs = searchJobs(data.profile);
+    const matches = liveJobs
+      .filter((job) => job.matchScore >= settings.minMatchScore)
+      .filter((job) => !existingJobIds.has(job.id));
     result.searched = matches.length;
 
     const hasResume = Boolean(data.profile.resumeText.trim());
@@ -108,8 +112,8 @@ export async function runAutomationCycle(
       }
     }
 
-    if (settings.gmailWatchEnabled) {
-      // Simulate recruiter mail arriving after applications land.
+    if (settings.gmailWatchEnabled && settings.demoMode) {
+      // Demo inbox only — real Gmail needs OAuth.
       if (result.applied.length > 0 || data.applications.length > 0) {
         const inbound = generateInboundEmails(
           data.applications,

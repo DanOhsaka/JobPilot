@@ -103,6 +103,7 @@ export type UserProfile = {
   preferredTitles: string[];
   preferredLocations: string[];
   remoteOnly: boolean;
+  preferNewGrad?: boolean;
   minSalary?: number;
 };
 

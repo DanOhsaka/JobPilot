@@ -131,9 +131,21 @@ export function SettingsPanel({
         />
         <ToggleRow
           label="Auto-apply"
-          description="Submit applications for high-match roles using your saved resume"
+          description="Apply to high-match live listings using your saved resume and track each step"
           checked={localSettings.autoApply}
           onCheckedChange={(checked) => updateSettings({ autoApply: checked })}
+        />
+        <ToggleRow
+          label="New grad / entry-level focus"
+          description="Prefer junior, new grad, and early-career roles when searching"
+          checked={localProfile.preferNewGrad !== false}
+          onCheckedChange={(checked) => updateProfile({ preferNewGrad: checked })}
+        />
+        <ToggleRow
+          label="Demo recruiter inbox"
+          description="Simulate Gmail threads for practice (turn off when using live job search)"
+          checked={localSettings.demoMode}
+          onCheckedChange={(checked) => updateSettings({ demoMode: checked })}
         />
         <ToggleRow
           label="Watch Gmail"

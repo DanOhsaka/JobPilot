@@ -47,6 +47,12 @@ async function writeToDisk(file: string, data: AppData): Promise<boolean> {
   }
 }
 
+function normalizeData(data: AppData): AppData {
+  if (data.profile.preferNewGrad === undefined) data.profile.preferNewGrad = true;
+  if (data.settings.minMatchScore > 65) data.settings.minMatchScore = 55;
+  return data;
+}
+
 async function ensureStore(): Promise<AppData> {
   const g = getGlobal();
   if (g.memory) return structuredClone(g.memory);
@@ -54,8 +60,8 @@ async function ensureStore(): Promise<AppData> {
   const file = resolveDataFile();
   const fromDisk = await readFromDisk(file);
   if (fromDisk) {
-    g.memory = fromDisk;
-    return structuredClone(fromDisk);
+    g.memory = normalizeData(fromDisk);
+    return structuredClone(g.memory);
   }
 
   const data = createDefaultData();

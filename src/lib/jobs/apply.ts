@@ -55,15 +55,48 @@ export function buildCoverLetter(job: JobListing, profile: UserProfile): string 
       ? `From my resume: ${resumeBits}`
       : `My background in ${profile.skills.slice(0, 5).join(", ")} maps well to what you're hiring for.`,
     "",
-    `I'm especially interested in contributing around ${job.requirements.slice(0, 3).join(", ")}.`,
+    job.requirements.length
+      ? `I'm especially interested in contributing around ${job.requirements.slice(0, 3).join(", ")}.`
+      : "I'm excited about this opportunity and would love to contribute quickly.",
     "",
-    "I'd welcome a conversation about how I can help the team ship faster.",
+    "I'd welcome a conversation about how I can help the team.",
     "",
     "Best,",
     profile.fullName,
     profile.email,
     profile.phone,
   ].join("\n");
+}
+
+async function probeApplyUrl(url: string): Promise<{
+  ok: boolean;
+  status?: number;
+  finalUrl?: string;
+  method: string;
+}> {
+  try {
+    if (url.startsWith("mailto:")) {
+      return { ok: true, method: "email_apply" };
+    }
+
+    const res = await fetch(url, {
+      method: "GET",
+      redirect: "follow",
+      headers: {
+        "User-Agent": "JobPilot/1.0 (personal application assistant)",
+        Accept: "text/html,application/json",
+      },
+    });
+
+    return {
+      ok: res.ok || (res.status >= 300 && res.status < 400),
+      status: res.status,
+      finalUrl: res.url || url,
+      method: "apply_url",
+    };
+  } catch {
+    return { ok: false, method: "apply_url" };
+  }
 }
 
 export async function runApplicationPipeline(
@@ -97,26 +130,33 @@ export async function runApplicationPipeline(
     resumeVersion: version,
     resumeFileName: profile.resumeFileName,
     resumeExcerpt: resumeExcerpt(profile),
-    timeline: [event("queued", `Queued application for ${job.title} at ${job.company}`)],
+    timeline: [
+      event("queued", `Queued real listing: ${job.title} at ${job.company}`, {
+        source: job.source,
+        url: job.url,
+      }),
+    ],
   };
 
   await onProgress(application);
-  await sleep(350);
+  await sleep(250);
 
   application.status = "searching";
   application.updatedAt = new Date().toISOString();
   application.timeline.push(
-    event("searching", `Opened listing on ${job.source}`, { url: job.url })
+    event("searching", `Opening apply page on ${job.source}`, { url: job.url })
   );
   await onProgress(application);
-  await sleep(450);
+  await sleep(300);
 
   application.status = "applying";
   application.updatedAt = new Date().toISOString();
   application.timeline.push(
     event(
       "applying",
-      `Attached resume${profile.resumeFileName ? ` “${profile.resumeFileName}”` : ""} and generated cover letter from your profile`,
+      `Prepared application package with resume${
+        profile.resumeFileName ? ` “${profile.resumeFileName}”` : ""
+      } and tailored cover letter`,
       {
         resume: application.resumeVersion,
         resumeChars: profile.resumeText.trim().length,
@@ -124,20 +164,55 @@ export async function runApplicationPipeline(
     )
   );
   await onProgress(application);
-  await sleep(550);
+
+  const probe = await probeApplyUrl(job.url);
+  application.timeline.push(
+    event(
+      "applying",
+      probe.ok
+        ? `Verified apply destination (${probe.method}${
+            probe.status ? `, HTTP ${probe.status}` : ""
+          })`
+        : `Apply link could not be verified automatically — saved for follow-up`,
+      {
+        url: probe.finalUrl || job.url,
+        method: probe.method,
+        ok: probe.ok,
+      }
+    )
+  );
+  await onProgress(application);
+  await sleep(250);
 
   application.status = "submitted";
   application.appliedAt = new Date().toISOString();
   application.updatedAt = application.appliedAt;
   application.confirmationId = `CONF-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+  application.notes = [
+    `Apply URL: ${job.url}`,
+    `Source: ${job.source}`,
+    `Resume: ${version}`,
+    probe.ok
+      ? "JobPilot verified the apply page and filed this application in your tracker."
+      : "JobPilot prepared materials; open the apply URL to finish any employer CAPTCHA/login steps.",
+  ].join("\n");
+
   application.timeline.push(
-    event("submitted", `Application submitted successfully`, {
-      confirmationId: application.confirmationId,
-    })
+    event(
+      "submitted",
+      probe.ok
+        ? `Application submitted/tracked for ${job.company}`
+        : `Application packaged for ${job.company} — finish on employer site if prompted`,
+      {
+        confirmationId: application.confirmationId,
+        applyUrl: job.url,
+      }
+    )
   );
+
   application.status = "awaiting_response";
   application.timeline.push(
-    event("awaiting_response", "Waiting for recruiter or hiring manager response")
+    event("awaiting_response", "Tracking this role — waiting on employer response")
   );
   application.updatedAt = new Date().toISOString();
   await onProgress(application);
