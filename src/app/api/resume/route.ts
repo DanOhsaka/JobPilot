@@ -2,6 +2,20 @@ import { NextResponse } from "next/server";
 import { connection } from "next/server";
 import { updateStore } from "@/lib/store";
 
+async function extractPdfText(buffer: Buffer): Promise<string> {
+  const { extractText, getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(new Uint8Array(buffer));
+  const { text } = await extractText(pdf, { mergePages: true });
+  const joined = Array.isArray(text) ? text.join("\n") : String(text ?? "");
+  return joined.replace(/\r/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+async function extractDocxText(buffer: Buffer): Promise<string> {
+  const mammoth = await import("mammoth");
+  const result = await mammoth.extractRawText({ buffer });
+  return (result.value || "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export async function POST(request: Request) {
   await connection();
 
@@ -18,9 +32,9 @@ export async function POST(request: Request) {
   }
 
   if (file instanceof File && file.size > 0) {
-    if (file.size > 2_000_000) {
+    if (file.size > 5_000_000) {
       return NextResponse.json(
-        { error: "Resume file must be under 2MB" },
+        { error: "Resume file must be under 5MB" },
         { status: 400 }
       );
     }
@@ -29,31 +43,52 @@ export async function POST(request: Request) {
     const lower = file.name.toLowerCase();
     const buffer = Buffer.from(await file.arrayBuffer());
 
-    if (lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".markdown")) {
-      resumeText = buffer.toString("utf8").trim();
-    } else if (lower.endsWith(".pdf") || lower.endsWith(".doc") || lower.endsWith(".docx")) {
-      // Binary office/PDF formats: keep a structured text fallback the apply
-      // pipeline can still use, plus the original filename for tracking.
-      const ascii = buffer
-        .toString("utf8")
-        .replace(/[^\x09\x0A\x0D\x20-\x7E]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-      resumeText = [
-        `Resume file: ${file.name}`,
-        `Uploaded: ${new Date().toISOString()}`,
-        "",
-        "This file was uploaded for JobPilot applications.",
-        "For best matching and cover letters, also paste plain-text resume content in Settings.",
-        ascii ? `\nExtracted readable text preview:\n${ascii.slice(0, 4000)}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n")
-        .trim();
-    } else {
+    try {
+      if (lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".markdown")) {
+        resumeText = buffer.toString("utf8").trim();
+      } else if (lower.endsWith(".pdf")) {
+        resumeText = await extractPdfText(buffer);
+        if (!resumeText) {
+          return NextResponse.json(
+            {
+              error:
+                "Couldn’t read text from that PDF (it may be image-only/scanned). Paste the resume text, or upload a text version.",
+            },
+            { status: 422 }
+          );
+        }
+      } else if (lower.endsWith(".docx")) {
+        resumeText = await extractDocxText(buffer);
+        if (!resumeText) {
+          return NextResponse.json(
+            { error: "Couldn’t read text from that Word file. Paste the resume text instead." },
+            { status: 422 }
+          );
+        }
+      } else if (lower.endsWith(".doc")) {
+        return NextResponse.json(
+          {
+            error:
+              "Old .doc format isn’t supported. Save as .docx or .pdf, or paste the text.",
+          },
+          { status: 400 }
+        );
+      } else {
+        return NextResponse.json(
+          { error: "Use .txt, .md, .pdf, or .docx" },
+          { status: 400 }
+        );
+      }
+    } catch (error) {
+      console.error("Resume parse failed", error);
       return NextResponse.json(
-        { error: "Use .txt, .md, .pdf, .doc, or .docx" },
-        { status: 400 }
+        {
+          error:
+            error instanceof Error
+              ? `Couldn’t parse resume: ${error.message}`
+              : "Couldn’t parse that resume file",
+        },
+        { status: 422 }
       );
     }
   }

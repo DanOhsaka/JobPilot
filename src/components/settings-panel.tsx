@@ -77,10 +77,7 @@ export function SettingsPanel({
       if (!res.ok) throw new Error(json.error || "Upload failed");
       if (json.profile) setLocalProfile(json.profile);
       toast.success(`Resume uploaded: ${file.name}`, {
-        description:
-          lower.endsWith(".pdf") || lower.endsWith(".doc") || lower.endsWith(".docx")
-            ? "For best cover letters, also paste plain text below, then Save."
-            : `${json.chars?.toLocaleString() ?? 0} characters saved`,
+        description: `${json.chars?.toLocaleString() ?? 0} characters of text extracted and saved`,
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Upload failed");
@@ -261,10 +258,11 @@ export function SettingsPanel({
           </div>
 
           <p className="text-xs text-slate-500">
-            Best: upload a <span className="font-medium">.txt</span> or{" "}
-            <span className="font-medium">.md</span> export, or paste plain text below.
-            PDF/DOCX are accepted and tracked by filename; paste text too for stronger
-            cover letters.
+            Upload a <span className="font-medium">.pdf</span>,{" "}
+            <span className="font-medium">.docx</span>,{" "}
+            <span className="font-medium">.txt</span>, or{" "}
+            <span className="font-medium">.md</span> — we extract the text automatically.
+            Scanned image-only PDFs may need a paste instead.
           </p>
 
           {localProfile.resumeFileName ? (
