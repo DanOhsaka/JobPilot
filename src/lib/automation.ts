@@ -80,8 +80,8 @@ export async function runAutomationCycle(
     }
 
     const existingJobIds = new Set(data.applications.map((a) => a.jobId));
-    // Search already filters by preferred SE titles + work mode; minScore kept low
-    // so the Jobs tab can show near-misses, while apply uses the hard gate below.
+    // Search already filters by preferred SE titles + work mode + US-only; minScore
+    // kept low so the Jobs tab can show near-misses, while apply uses the hard gate.
     const liveJobs = await searchJobs(data.profile, {
       minScore: 0,
       allowDemoFallback: settings.demoMode,

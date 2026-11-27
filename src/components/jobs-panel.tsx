@@ -21,9 +21,9 @@ export function JobsPanel({
         </h2>
         <p className="text-sm text-slate-600">
           Software Engineer–family roles from public boards, filtered by your Settings
-          (preferred titles, Remote / Hybrid / Onsite / Full-time) and ranked as a resume
-          match %. Run automation only applies when those filters and your minimum match %
-          all pass.
+          (preferred titles, Remote / Hybrid / Onsite / Full-time, United States only) and
+          ranked as a resume match %. Run automation only applies when those filters and
+          your minimum match % all pass.
         </p>
       </div>
 
@@ -31,8 +31,9 @@ export function JobsPanel({
         <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center">
           <p className="font-medium text-slate-800">No matching roles yet</p>
           <p className="mt-1 text-sm text-slate-500">
-            Set preferred roles and work mode in <span className="font-medium">Settings</span>,
-            then hit <span className="font-medium">Run automation</span>.
+            Set preferred roles, work mode, and US-only in{" "}
+            <span className="font-medium">Settings</span>, then hit{" "}
+            <span className="font-medium">Run automation</span>.
           </p>
         </div>
       ) : (

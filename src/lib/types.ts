@@ -111,6 +111,8 @@ export type UserProfile = {
   workModes?: WorkMode[];
   /** When true, skip part-time / contract / internship-only listings. */
   requireFullTime?: boolean;
+  /** When true (default), only keep US / Remote US listings. */
+  usOnly?: boolean;
   preferNewGrad?: boolean;
   minSalary?: number;
 };

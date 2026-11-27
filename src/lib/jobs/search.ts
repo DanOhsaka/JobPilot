@@ -3,9 +3,11 @@ import { fetchLiveJobs } from "./providers";
 import { DEMO_JOBS } from "../seed";
 import {
   jobMatchesEmploymentType,
+  jobMatchesUsLocation,
   jobMatchesWorkMode,
   resolvePreferredTitles,
   resolveRequireFullTime,
+  resolveUsOnly,
   resolveWorkModes,
   scoreJobMatchPercent,
   titleMatchesPreferred,
@@ -26,6 +28,7 @@ export async function searchJobs(
   const preferredTitles = resolvePreferredTitles(profile);
   const workModes = resolveWorkModes(profile);
   const requireFullTime = resolveRequireFullTime(profile);
+  const usOnly = resolveUsOnly(profile);
 
   let listings: JobListing[] = [];
   try {
@@ -52,6 +55,7 @@ export async function searchJobs(
       if (!titleMatchesPreferred(job.title, preferredTitles)) return false;
       if (!jobMatchesWorkMode(job, workModes)) return false;
       if (!jobMatchesEmploymentType(job, requireFullTime)) return false;
+      if (!jobMatchesUsLocation(job, usOnly)) return false;
       if (job.matchScore < minScore) return false;
 
       if (!query) {

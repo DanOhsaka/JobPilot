@@ -51,6 +51,154 @@ export function resolveRequireFullTime(profile: UserProfile): boolean {
   return true;
 }
 
+export function resolveUsOnly(profile: UserProfile): boolean {
+  if (typeof profile.usOnly === "boolean") return profile.usOnly;
+  return true;
+}
+
+/** US state names + DC (word-boundary matched). */
+const US_STATE_NAMES = [
+  "alabama",
+  "alaska",
+  "arizona",
+  "arkansas",
+  "california",
+  "colorado",
+  "connecticut",
+  "delaware",
+  "florida",
+  "georgia",
+  "hawaii",
+  "idaho",
+  "illinois",
+  "indiana",
+  "iowa",
+  "kansas",
+  "kentucky",
+  "louisiana",
+  "maine",
+  "maryland",
+  "massachusetts",
+  "michigan",
+  "minnesota",
+  "mississippi",
+  "missouri",
+  "montana",
+  "nebraska",
+  "nevada",
+  "new hampshire",
+  "new jersey",
+  "new mexico",
+  "new york",
+  "north carolina",
+  "north dakota",
+  "ohio",
+  "oklahoma",
+  "oregon",
+  "pennsylvania",
+  "rhode island",
+  "south carolina",
+  "south dakota",
+  "tennessee",
+  "texas",
+  "utah",
+  "vermont",
+  "virginia",
+  "washington",
+  "west virginia",
+  "wisconsin",
+  "wyoming",
+  "district of columbia",
+  "washington dc",
+  "washington d.c",
+];
+
+/** State abbr only after comma / slash / dash / paren — avoids matching "in", "or", "me". */
+const US_STATE_ABBR_RE =
+  /(?:,\s*|[/(\[\-]\s*)(A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEHINOST]|N[CDEHJMVY]|O[HKR]|P[AR]|RI|S[CD]|T[NX]|UT|V[AIT]|W[AIVY])\b/i;
+
+const US_STATE_ABBR_ONLY_RE =
+  /^(A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEHINOST]|N[CDEHJMVY]|O[HKR]|P[AR]|RI|S[CD]|T[NX]|UT|V[AIT]|W[AIVY])$/i;
+
+const US_EXPLICIT_RE =
+  /\b(united\s*states|u\.s\.a\.|u\.s\.|usa)\b|\b(remote[\s(\[\-,:]*u\.?s\.?a?\.?\b|u\.?s\.?a?\.?\s*[-\s]*(only|based|remote)|based\s+in\s+(the\s+)?(usa|u\.s\.a\.|u\.s\.|united\s*states)|work\s+from\s+(the\s+)?(usa|u\.s\.a\.|u\.s\.|united\s*states)|must\s+be\s+(in|located\s+in)\s+(the\s+)?(usa|u\.s\.a\.|u\.s\.|united\s*states))\b/i;
+
+const US_CITY_RE =
+  /\b(new\s*york|nyc|los\s*angeles|san\s*francisco|sf\b|seattle|austin|chicago|boston|denver|atlanta|dallas|houston|miami|philadelphia|phoenix|san\s*diego|san\s*jose|portland|minneapolis|detroit|pittsburgh|salt\s*lake|raleigh|durham|charlotte|nashville|tampa|orlando|las\s*vegas|brooklyn|manhattan|palo\s*alto|mountain\s*view|sunnyvale|cupertino|redmond|bellevue|boulder|irvine)\b/i;
+
+const NON_US_COUNTRY_RE =
+  /\b(india|bangalore|bengaluru|hyderabad|chennai|pune|mumbai|delhi|noida|gurgaon|gurugram|pakistan|bangladesh|philippines|manila|vietnam|indonesia|jakarta|thailand|malaysia|singapore|japan|tokyo|osaka|china|beijing|shanghai|hong\s*kong|taiwan|south\s*korea|seoul|australia|sydney|melbourne|new\s*zealand|auckland|canada|toronto|vancouver|montreal|ottawa|mexico|mexico\s*city|brazil|sao\s*paulo|argentina|chile|colombia|peru|uk\b|u\.k\.|united\s*kingdom|england|london|scotland|edinburgh|ireland|dublin|germany|berlin|munich|frankfurt|hamburg|france|paris|lyon|netherlands|amsterdam|rotterdam|belgium|brussels|spain|madrid|barcelona|portugal|lisbon|italy|milan|rome|switzerland|zurich|geneva|sweden|stockholm|norway|oslo|denmark|copenhagen|finland|helsinki|poland|warsaw|krakow|ukraine|kyiv|kiev|romania|bucharest|czech|prague|austria|vienna|hungary|budapest|greece|athens|turkey|istanbul|israel|tel\s*aviv|uae|dubai|saudi|egypt|cairo|nigeria|lagos|kenya|nairobi|south\s*africa|cape\s*town|johannesburg|eu\b|european\s*union|emea|latam|apac|asia[\s-]*pacific)\b/i;
+
+const WORLDWIDE_RE =
+  /\b(worldwide|world[\s-]*wide|anywhere(\s+in\s+the\s+world)?|global(\s+remote)?|international|earth|any\s*location|fully\s*remote\s*worldwide)\b/i;
+
+const REMOTE_GENERIC_RE =
+  /^(remote|work[\s-]*from[\s-]*home|wfh|distributed)(\s*[-–,|].*)?$/i;
+
+function hasUsStateName(text: string): boolean {
+  const lower = text.toLowerCase();
+  return US_STATE_NAMES.some((state) => {
+    const re = new RegExp(`\\b${state.replace(/\s+/g, "\\s+")}\\b`, "i");
+    return re.test(lower);
+  });
+}
+
+function hasUsSignal(text: string): boolean {
+  const trimmed = text.trim();
+  return (
+    US_EXPLICIT_RE.test(text) ||
+    US_STATE_ABBR_RE.test(text) ||
+    US_STATE_ABBR_ONLY_RE.test(trimmed) ||
+    hasUsStateName(text) ||
+    US_CITY_RE.test(text)
+  );
+}
+
+function hasNonUsSignal(text: string): boolean {
+  return NON_US_COUNTRY_RE.test(text);
+}
+
+/**
+ * When usOnly is on: keep US / Remote US listings; drop clear non-US and
+ * worldwide-only (no US) roles. Ambiguous bare "Remote" without foreign
+ * country cues is allowed (common on US boards).
+ */
+export function jobMatchesUsLocation(
+  job: JobListing,
+  usOnly: boolean
+): boolean {
+  if (!usOnly) return true;
+
+  const location = (job.location || "").trim();
+  const description = job.description || "";
+  const locLower = location.toLowerCase();
+  const hay = `${location} ${description}`;
+
+  // Location-first: explicit US in the location field always passes
+  if (hasUsSignal(location)) return true;
+
+  // Clear non-US or worldwide-only location → reject (even if description mentions US)
+  if (hasNonUsSignal(location)) return false;
+  if (WORLDWIDE_RE.test(location)) return false;
+
+  // Empty / generic remote — use description geo cues, else allow
+  if (!location || REMOTE_GENERIC_RE.test(location) || locLower === "unknown") {
+    if (hasUsSignal(description)) return true;
+    if (hasNonUsSignal(description)) return false;
+    if (WORLDWIDE_RE.test(description)) return false;
+    return true;
+  }
+
+  // Specific onsite place with no US signal → non-US
+  if (!/\bremote\b/i.test(location) && !job.remote) return false;
+
+  // Remote (+ extra location text) — require no foreign/worldwide-only cues
+  if (hasUsSignal(hay)) return true;
+  if (hasNonUsSignal(hay)) return false;
+  if (WORLDWIDE_RE.test(hay)) return false;
+  return true;
+}
+
 function normalizeTitleToken(title: string): string {
   return title
     .toLowerCase()
@@ -258,6 +406,7 @@ export function jobPassesSelectionFilters(
   if (!titleMatchesPreferred(job.title, preferred)) return false;
   if (!jobMatchesWorkMode(job, resolveWorkModes(profile))) return false;
   if (!jobMatchesEmploymentType(job, resolveRequireFullTime(profile))) return false;
+  if (!jobMatchesUsLocation(job, resolveUsOnly(profile))) return false;
   if (job.matchScore < minMatchScore) return false;
   return true;
 }

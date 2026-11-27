@@ -152,7 +152,8 @@ export function SettingsPanel({
             <p className="text-sm font-medium text-slate-900">Work mode filters</p>
             <p className="text-xs text-slate-500">
               Run automation only applies to listings that match at least one selected mode
-              (and Full-time when checked). Set these before running.
+              (and Full-time when checked). Pair with United States only below. Set these
+              before running.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -203,6 +204,12 @@ export function SettingsPanel({
             </label>
           </div>
         </div>
+        <ToggleRow
+          label="United States only"
+          description="Search and Run automation keep US / Remote US roles (state names, Remote (US)); drop Worldwide-only, EU, India, and other clear non-US locations"
+          checked={localProfile.usOnly !== false}
+          onCheckedChange={(checked) => updateProfile({ usOnly: checked })}
+        />
         <ToggleRow
           label="Keep automation running"
           description="Re-run search/apply/Gmail watch on a timer while this tab stays open (plus hourly cron on Vercel)"

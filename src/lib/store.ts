@@ -121,6 +121,9 @@ function normalizeData(data: AppData): AppData {
   if (data.profile.requireFullTime === undefined) {
     data.profile.requireFullTime = true;
   }
+  if (data.profile.usOnly === undefined) {
+    data.profile.usOnly = true;
+  }
   // Keep remoteOnly in sync with workModes for older callers
   data.profile.remoteOnly =
     data.profile.workModes.length === 1 && data.profile.workModes[0] === "remote";
