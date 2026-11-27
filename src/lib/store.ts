@@ -3,21 +3,65 @@ import path from "path";
 import { createDefaultData } from "./seed";
 import type { AppData } from "./types";
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const DATA_FILE = path.join(DATA_DIR, "store.json");
+type GlobalStore = {
+  memory?: AppData;
+  writeQueue: Promise<void>;
+};
 
-let writeQueue: Promise<void> = Promise.resolve();
+const globalKey = "__applypilot_store__";
 
-async function ensureStore(): Promise<AppData> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
+function getGlobal(): GlobalStore {
+  const g = globalThis as typeof globalThis & { [globalKey]?: GlobalStore };
+  if (!g[globalKey]) {
+    g[globalKey] = { writeQueue: Promise.resolve() };
+  }
+  return g[globalKey]!;
+}
+
+function resolveDataFile(): string {
+  // Vercel (and most serverless hosts) only allow writes under /tmp.
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join("/tmp", "applypilot", "store.json");
+  }
+  return path.join(process.cwd(), "data", "store.json");
+}
+
+async function readFromDisk(file: string): Promise<AppData | null> {
   try {
-    const raw = await fs.readFile(DATA_FILE, "utf8");
+    const raw = await fs.readFile(file, "utf8");
     return JSON.parse(raw) as AppData;
   } catch {
-    const data = createDefaultData();
-    await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2), "utf8");
-    return data;
+    return null;
   }
+}
+
+async function writeToDisk(file: string, data: AppData): Promise<boolean> {
+  try {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
+    await fs.rename(tmp, file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureStore(): Promise<AppData> {
+  const g = getGlobal();
+  if (g.memory) return structuredClone(g.memory);
+
+  const file = resolveDataFile();
+  const fromDisk = await readFromDisk(file);
+  if (fromDisk) {
+    g.memory = fromDisk;
+    return structuredClone(fromDisk);
+  }
+
+  const data = createDefaultData();
+  g.memory = data;
+  await writeToDisk(file, data);
+  return structuredClone(data);
 }
 
 export async function readStore(): Promise<AppData> {
@@ -25,14 +69,13 @@ export async function readStore(): Promise<AppData> {
 }
 
 export async function writeStore(data: AppData): Promise<AppData> {
-  writeQueue = writeQueue.then(async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    const tmp = `${DATA_FILE}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
-    await fs.rename(tmp, DATA_FILE);
+  const g = getGlobal();
+  g.writeQueue = g.writeQueue.then(async () => {
+    g.memory = structuredClone(data);
+    await writeToDisk(resolveDataFile(), data);
   });
-  await writeQueue;
-  return data;
+  await g.writeQueue;
+  return structuredClone(data);
 }
 
 export async function updateStore(
