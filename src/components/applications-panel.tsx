@@ -64,7 +64,9 @@ export function ApplicationsPanel({
           <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center">
             <p className="font-medium text-slate-800">No applications yet</p>
             <p className="mt-1 text-sm text-slate-500">
-              Hit <span className="font-medium">Run automation</span> to search and apply.
+              Configure preferred roles and work mode in Settings, then hit{" "}
+              <span className="font-medium">Run automation</span> — it only applies to
+              matching Software Engineer–related roles at or above your min match %.
             </p>
           </div>
         ) : (

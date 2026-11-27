@@ -9,6 +9,7 @@ import {
 } from "./gmail/imap";
 import { applyReply, draftEmailReply } from "./gmail/responder";
 import { runApplicationPipeline } from "./jobs/apply";
+import { jobPassesSelectionFilters } from "./jobs/match";
 import { searchJobs } from "./jobs/search";
 import { updateStore } from "./store";
 import type {
@@ -79,6 +80,8 @@ export async function runAutomationCycle(
     }
 
     const existingJobIds = new Set(data.applications.map((a) => a.jobId));
+    // Search already filters by preferred SE titles + work mode; minScore kept low
+    // so the Jobs tab can show near-misses, while apply uses the hard gate below.
     const liveJobs = await searchJobs(data.profile, {
       minScore: 0,
       allowDemoFallback: settings.demoMode,
@@ -86,7 +89,9 @@ export async function runAutomationCycle(
     data.jobs = liveJobs;
 
     const matches = liveJobs
-      .filter((job) => job.matchScore >= settings.minMatchScore)
+      .filter((job) =>
+        jobPassesSelectionFilters(job, data.profile, settings.minMatchScore)
+      )
       .filter((job) => !existingJobIds.has(job.id));
     result.searched = matches.length;
 
@@ -300,7 +305,7 @@ export async function runAutomationCycle(
     const runNote = notify(
       "automation",
       "Automation run finished",
-      `Searched ${result.searched} matches, applied to ${result.applied.length}, drafted ${result.emailsDrafted} email(s), sent ${result.emailsReplied}.`
+      `Found ${result.searched} role(s) matching your titles, work mode, and ≥${settings.minMatchScore}% resume match; applied to ${result.applied.length}; drafted ${result.emailsDrafted} email(s); sent ${result.emailsReplied}.`
     );
     data.notifications.unshift(runNote);
     result.notifications.push(runNote);

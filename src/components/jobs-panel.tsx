@@ -20,18 +20,19 @@ export function JobsPanel({
           Live job matches
         </h2>
         <p className="text-sm text-slate-600">
-          Pulled from public job boards (Remotive, Arbeitnow, RemoteOK), ranked for your
-          profile with a new-grad / entry-level preference. Run automation to apply and
-          track them.
+          Software Engineer–family roles from public boards, filtered by your Settings
+          (preferred titles, Remote / Hybrid / Onsite / Full-time) and ranked as a resume
+          match %. Run automation only applies when those filters and your minimum match %
+          all pass.
         </p>
       </div>
 
       {jobs.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center">
-          <p className="font-medium text-slate-800">No live matches yet</p>
+          <p className="font-medium text-slate-800">No matching roles yet</p>
           <p className="mt-1 text-sm text-slate-500">
-            Hit <span className="font-medium">Run automation</span> to search current
-            openings.
+            Set preferred roles and work mode in <span className="font-medium">Settings</span>,
+            then hit <span className="font-medium">Run automation</span>.
           </p>
         </div>
       ) : (
@@ -51,7 +52,7 @@ export function JobsPanel({
                     </p>
                   </div>
                   <Badge variant={applied ? "secondary" : "default"}>
-                    {applied ? "Applied" : `${job.matchScore}%`}
+                    {applied ? "Applied" : `${job.matchScore}% match`}
                   </Badge>
                 </div>
                 <p className="mt-3 line-clamp-3 text-sm text-slate-600">{job.description}</p>

@@ -102,7 +102,31 @@ async function writeToDisk(file: string, data: AppData): Promise<boolean> {
 
 function normalizeData(data: AppData): AppData {
   if (data.profile.preferNewGrad === undefined) data.profile.preferNewGrad = true;
-  if (data.settings.minMatchScore > 65) data.settings.minMatchScore = 55;
+  if (!data.profile.preferredTitles?.length) {
+    data.profile.preferredTitles = [
+      "Software Engineer",
+      "Backend Engineer",
+      "Frontend Engineer",
+      "Full Stack Engineer",
+      "SWE",
+      "New Grad Software Engineer",
+      "Automation Engineer",
+    ];
+  }
+  if (!data.profile.workModes?.length) {
+    data.profile.workModes = data.profile.remoteOnly
+      ? ["remote"]
+      : ["remote", "hybrid", "onsite"];
+  }
+  if (data.profile.requireFullTime === undefined) {
+    data.profile.requireFullTime = true;
+  }
+  // Keep remoteOnly in sync with workModes for older callers
+  data.profile.remoteOnly =
+    data.profile.workModes.length === 1 && data.profile.workModes[0] === "remote";
+
+  if (data.settings.minMatchScore > 95) data.settings.minMatchScore = 60;
+  if (data.settings.minMatchScore < 0) data.settings.minMatchScore = 0;
   if (data.settings.maxApplicationsPerDay === undefined) {
     data.settings.maxApplicationsPerDay = 20;
   }
