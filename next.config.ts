@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Dashboard + JSON file/API state must run on the server each request.
+  // cacheComponents prerendered /api/state as static and broke Vercel.
+  cacheComponents: false,
   turbopack: {
     rules: {
       "*.css": {

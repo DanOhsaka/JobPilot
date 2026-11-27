@@ -1,7 +1,9 @@
+import { connection } from "next/server";
 import { NextResponse } from "next/server";
 import { readStore } from "@/lib/store";
 
 export async function GET() {
+  await connection();
   try {
     const data = await readStore();
     return NextResponse.json(data);
