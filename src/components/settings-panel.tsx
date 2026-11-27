@@ -24,19 +24,37 @@ export function SettingsPanel({
 }) {
   const [localSettings, setLocalSettings] = useState(settings);
   const [localProfile, setLocalProfile] = useState(profile);
+  const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const lastSyncedResumeAt = useRef(profile.resumeUploadedAt);
 
+  // Only sync from server when we're not mid-edit, or when a resume upload landed.
   useEffect(() => {
+    const resumeChanged = profile.resumeUploadedAt !== lastSyncedResumeAt.current;
+    if (dirty && !resumeChanged) return;
     setLocalSettings(settings);
     setLocalProfile(profile);
-  }, [settings, profile]);
+    lastSyncedResumeAt.current = profile.resumeUploadedAt;
+    if (resumeChanged) setDirty(false);
+  }, [settings, profile, dirty]);
+
+  function updateProfile(patch: Partial<UserProfile>) {
+    setDirty(true);
+    setLocalProfile((p) => ({ ...p, ...patch }));
+  }
+
+  function updateSettings(patch: Partial<AutomationSettings>) {
+    setDirty(true);
+    setLocalSettings((s) => ({ ...s, ...patch }));
+  }
 
   async function handleSave() {
     setSaving(true);
     try {
       await onSave({ settings: localSettings, profile: localProfile });
+      setDirty(false);
       toast.success("Settings saved");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed");
@@ -48,24 +66,6 @@ export function SettingsPanel({
   async function handleResumeFile(file: File) {
     setUploading(true);
     try {
-      const lower = file.name.toLowerCase();
-      if (lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".markdown")) {
-        const text = (await file.text()).trim();
-        if (!text) throw new Error("That file looks empty");
-        const next = {
-          ...localProfile,
-          resumeText: text,
-          resumeFileName: file.name,
-          resumeUploadedAt: new Date().toISOString(),
-        };
-        setLocalProfile(next);
-        await onSave({ profile: next });
-        toast.success(`Resume loaded from ${file.name}`, {
-          description: `${text.length.toLocaleString()} characters — used on the next automation run`,
-        });
-        return;
-      }
-
       const form = new FormData();
       form.set("file", file);
       const res = await fetch("/api/resume", { method: "POST", body: form });
@@ -73,11 +73,18 @@ export function SettingsPanel({
         error?: string;
         profile?: UserProfile;
         chars?: number;
+        filledFromResume?: Partial<UserProfile>;
       };
       if (!res.ok) throw new Error(json.error || "Upload failed");
-      if (json.profile) setLocalProfile(json.profile);
+      if (json.profile) {
+        setLocalProfile(json.profile);
+        lastSyncedResumeAt.current = json.profile.resumeUploadedAt;
+        setDirty(false);
+      }
       toast.success(`Resume uploaded: ${file.name}`, {
-        description: `${json.chars?.toLocaleString() ?? 0} characters of text extracted and saved`,
+        description: json.filledFromResume?.fullName
+          ? `Profile updated for ${json.filledFromResume.fullName} · ${json.chars?.toLocaleString() ?? 0} characters`
+          : `${json.chars?.toLocaleString() ?? 0} characters extracted — review Candidate profile below`,
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Upload failed");
@@ -95,7 +102,9 @@ export function SettingsPanel({
       resumeUploadedAt: undefined,
     };
     setLocalProfile(next);
+    setDirty(true);
     await onSave({ profile: next });
+    setDirty(false);
     toast.message("Resume cleared");
   }
 
@@ -118,57 +127,43 @@ export function SettingsPanel({
           label="Auto-search jobs"
           description="Refresh matched openings each run"
           checked={localSettings.autoSearch}
-          onCheckedChange={(checked) =>
-            setLocalSettings((s) => ({ ...s, autoSearch: checked }))
-          }
+          onCheckedChange={(checked) => updateSettings({ autoSearch: checked })}
         />
         <ToggleRow
           label="Auto-apply"
           description="Submit applications for high-match roles using your saved resume"
           checked={localSettings.autoApply}
-          onCheckedChange={(checked) =>
-            setLocalSettings((s) => ({ ...s, autoApply: checked }))
-          }
+          onCheckedChange={(checked) => updateSettings({ autoApply: checked })}
         />
         <ToggleRow
           label="Watch Gmail"
           description="Scan for job-application threads that need a reply"
           checked={localSettings.gmailWatchEnabled}
-          onCheckedChange={(checked) =>
-            setLocalSettings((s) => ({ ...s, gmailWatchEnabled: checked }))
-          }
+          onCheckedChange={(checked) => updateSettings({ gmailWatchEnabled: checked })}
         />
         <ToggleRow
           label="Auto-reply emails"
           description="Draft and send recruiter responses"
           checked={localSettings.autoReplyEmails}
-          onCheckedChange={(checked) =>
-            setLocalSettings((s) => ({ ...s, autoReplyEmails: checked }))
-          }
+          onCheckedChange={(checked) => updateSettings({ autoReplyEmails: checked })}
         />
         <ToggleRow
           label="Require reply approval"
           description="Recommended for personal use — save drafts so you review before anything leaves your inbox"
           checked={localSettings.requireReplyApproval}
-          onCheckedChange={(checked) =>
-            setLocalSettings((s) => ({ ...s, requireReplyApproval: checked }))
-          }
+          onCheckedChange={(checked) => updateSettings({ requireReplyApproval: checked })}
         />
         <ToggleRow
           label="Notify on submit"
           description="Alert when an application is submitted"
           checked={localSettings.notifyOnSubmit}
-          onCheckedChange={(checked) =>
-            setLocalSettings((s) => ({ ...s, notifyOnSubmit: checked }))
-          }
+          onCheckedChange={(checked) => updateSettings({ notifyOnSubmit: checked })}
         />
         <ToggleRow
           label="Notify on email"
           description="Alert when Gmail needs a response"
           checked={localSettings.notifyOnEmail}
-          onCheckedChange={(checked) =>
-            setLocalSettings((s) => ({ ...s, notifyOnEmail: checked }))
-          }
+          onCheckedChange={(checked) => updateSettings({ notifyOnEmail: checked })}
         />
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -181,10 +176,7 @@ export function SettingsPanel({
               max={10}
               value={localSettings.maxApplicationsPerRun}
               onChange={(e) =>
-                setLocalSettings((s) => ({
-                  ...s,
-                  maxApplicationsPerRun: Number(e.target.value) || 1,
-                }))
+                updateSettings({ maxApplicationsPerRun: Number(e.target.value) || 1 })
               }
             />
           </div>
@@ -197,10 +189,7 @@ export function SettingsPanel({
               max={100}
               value={localSettings.minMatchScore}
               onChange={(e) =>
-                setLocalSettings((s) => ({
-                  ...s,
-                  minMatchScore: Number(e.target.value) || 0,
-                }))
+                updateSettings({ minMatchScore: Number(e.target.value) || 0 })
               }
             />
           </div>
@@ -215,8 +204,8 @@ export function SettingsPanel({
                 Your resume
               </h2>
               <p className="text-sm text-slate-600">
-                Automation attaches this resume and uses it for cover letters when you
-                hit Run automation.
+                Upload your resume — we extract the text and fill Candidate profile fields
+                (name, email, skills, etc.) for applications.
               </p>
             </div>
             <span
@@ -234,7 +223,7 @@ export function SettingsPanel({
             <input
               ref={fileRef}
               type="file"
-              accept=".txt,.md,.markdown,.pdf,.doc,.docx,text/plain"
+              accept=".txt,.md,.markdown,.pdf,.docx,text/plain"
               className="sr-only"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -258,11 +247,11 @@ export function SettingsPanel({
           </div>
 
           <p className="text-xs text-slate-500">
-            Upload a <span className="font-medium">.pdf</span>,{" "}
+            Supports <span className="font-medium">.pdf</span>,{" "}
             <span className="font-medium">.docx</span>,{" "}
-            <span className="font-medium">.txt</span>, or{" "}
-            <span className="font-medium">.md</span> — we extract the text automatically.
-            Scanned image-only PDFs may need a paste instead.
+            <span className="font-medium">.txt</span>, and{" "}
+            <span className="font-medium">.md</span>. Scroll down after upload to review the
+            auto-filled Candidate profile, then Save.
           </p>
 
           {localProfile.resumeFileName ? (
@@ -283,12 +272,11 @@ export function SettingsPanel({
               placeholder="Paste your full resume here…"
               value={localProfile.resumeText}
               onChange={(e) =>
-                setLocalProfile((p) => ({
-                  ...p,
+                updateProfile({
                   resumeText: e.target.value,
-                  resumeFileName: p.resumeFileName || "pasted-resume.txt",
+                  resumeFileName: localProfile.resumeFileName || "pasted-resume.txt",
                   resumeUploadedAt: new Date().toISOString(),
-                }))
+                })
               }
             />
             <p className="text-xs text-slate-500">
@@ -298,35 +286,43 @@ export function SettingsPanel({
         </section>
 
         <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-          <div>
-            <h2 className="font-[family-name:var(--font-display)] text-xl text-slate-950">
-              Candidate profile
-            </h2>
-            <p className="text-sm text-slate-600">
-              Used to score jobs, fill applications, and write email replies.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="font-[family-name:var(--font-display)] text-xl text-slate-950">
+                Candidate profile
+              </h2>
+              <p className="text-sm text-slate-600">
+                Auto-filled from your resume when possible. Edit anything, then save — changes
+                won’t snap back while you’re typing.
+              </p>
+            </div>
+            {dirty ? (
+              <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-900">
+                Unsaved changes
+              </span>
+            ) : null}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <Field
               label="Full name"
               value={localProfile.fullName}
-              onChange={(v) => setLocalProfile((p) => ({ ...p, fullName: v }))}
+              onChange={(v) => updateProfile({ fullName: v })}
             />
             <Field
               label="Email"
               value={localProfile.email}
-              onChange={(v) => setLocalProfile((p) => ({ ...p, email: v }))}
+              onChange={(v) => updateProfile({ email: v })}
             />
             <Field
               label="Phone"
               value={localProfile.phone}
-              onChange={(v) => setLocalProfile((p) => ({ ...p, phone: v }))}
+              onChange={(v) => updateProfile({ phone: v })}
             />
             <Field
               label="Location"
               value={localProfile.location}
-              onChange={(v) => setLocalProfile((p) => ({ ...p, location: v }))}
+              onChange={(v) => updateProfile({ location: v })}
             />
           </div>
 
@@ -334,9 +330,7 @@ export function SettingsPanel({
             <Label>Headline</Label>
             <Input
               value={localProfile.headline}
-              onChange={(e) =>
-                setLocalProfile((p) => ({ ...p, headline: e.target.value }))
-              }
+              onChange={(e) => updateProfile({ headline: e.target.value })}
             />
           </div>
 
@@ -345,9 +339,7 @@ export function SettingsPanel({
             <Textarea
               className="min-h-28"
               value={localProfile.summary}
-              onChange={(e) =>
-                setLocalProfile((p) => ({ ...p, summary: e.target.value }))
-              }
+              onChange={(e) => updateProfile({ summary: e.target.value })}
             />
           </div>
 
@@ -356,13 +348,12 @@ export function SettingsPanel({
             <Input
               value={localProfile.skills.join(", ")}
               onChange={(e) =>
-                setLocalProfile((p) => ({
-                  ...p,
+                updateProfile({
                   skills: e.target.value
                     .split(",")
                     .map((s) => s.trim())
                     .filter(Boolean),
-                }))
+                })
               }
             />
           </div>
@@ -372,19 +363,18 @@ export function SettingsPanel({
             <Input
               value={localProfile.preferredTitles.join(", ")}
               onChange={(e) =>
-                setLocalProfile((p) => ({
-                  ...p,
+                updateProfile({
                   preferredTitles: e.target.value
                     .split(",")
                     .map((s) => s.trim())
                     .filter(Boolean),
-                }))
+                })
               }
             />
           </div>
 
-          <Button onClick={() => void handleSave()} disabled={saving}>
-            {saving ? "Saving…" : "Save profile & settings"}
+          <Button onClick={() => void handleSave()} disabled={saving || !dirty}>
+            {saving ? "Saving…" : dirty ? "Save profile & settings" : "Saved"}
           </Button>
         </section>
       </div>

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
+import { applyResumeToProfile } from "@/lib/resume/parse-profile";
 import { updateStore } from "@/lib/store";
 
 async function extractPdfText(buffer: Buffer): Promise<string> {
@@ -101,14 +102,21 @@ export async function POST(request: Request) {
   }
 
   const data = await updateStore((store) => {
-    store.profile.resumeText = resumeText;
-    store.profile.resumeFileName = resumeFileName;
-    store.profile.resumeUploadedAt = new Date().toISOString();
+    store.profile = applyResumeToProfile(store.profile, resumeText, resumeFileName);
     return store;
   });
 
   return NextResponse.json({
     profile: data.profile,
     chars: resumeText.length,
+    filledFromResume: {
+      fullName: data.profile.fullName,
+      email: data.profile.email,
+      phone: data.profile.phone,
+      location: data.profile.location,
+      headline: data.profile.headline,
+      skills: data.profile.skills,
+      preferredTitles: data.profile.preferredTitles,
+    },
   });
 }
