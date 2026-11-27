@@ -32,10 +32,20 @@ export function ContinuousRunner({
           applied?: unknown[];
           emailsDrafted?: number;
           emailsReplied?: number;
+          summary?: string;
         };
-        toast.message("Continuous run finished", {
-          description: `Applied ${result.applied?.length ?? 0} · drafts ${result.emailsDrafted ?? 0} · sent ${result.emailsReplied ?? 0}`,
-        });
+        const applied = result.applied?.length ?? 0;
+        toast.message(
+          applied === 0
+            ? "Continuous run — 0 new applies"
+            : "Continuous run finished",
+          {
+            description:
+              result.summary ||
+              `Applied ${applied} · drafts ${result.emailsDrafted ?? 0} · sent ${result.emailsReplied ?? 0}`,
+            duration: applied === 0 ? 10_000 : 5_000,
+          }
+        );
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Continuous run failed");
       } finally {

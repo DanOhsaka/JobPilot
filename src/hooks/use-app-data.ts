@@ -104,16 +104,37 @@ export function useAppData(pollMs = 2500) {
 
   const runAutomation = useCallback(async () => {
     setRunning(true);
+    const controller = new AbortController();
+    // Prevent "Running…" forever when Gmail/search hangs (Vercel cold start, IMAP).
+    const timeoutId = window.setTimeout(() => controller.abort(), 100_000);
     try {
       const res = await fetch("/api/automation/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
+        signal: controller.signal,
       });
-      if (!res.ok) throw new Error("Automation failed");
-      await refresh();
-      return res.json();
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(text || "Automation failed");
+      }
+      // Parse before refresh so a slow poll can't leave us without a result payload.
+      const result = await res.json();
+      try {
+        await refresh();
+      } catch (refreshErr) {
+        console.warn("Post-automation refresh failed", refreshErr);
+      }
+      return result;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        throw new Error(
+          "Automation timed out after 100s — check Gmail credentials or try again. Running state cleared."
+        );
+      }
+      throw err;
     } finally {
+      window.clearTimeout(timeoutId);
       setRunning(false);
     }
   }, [refresh]);

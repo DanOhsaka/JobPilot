@@ -49,17 +49,43 @@ export function AppShell() {
 
   async function handleRun() {
     try {
-      const result = await runAutomation();
-      const resumeBlocked = (result.notifications as Array<{ title: string }>).some(
-        (n) => n.title.toLowerCase().includes("resume required")
+      const result = (await runAutomation()) as {
+        applied: unknown[];
+        emailsReplied: number;
+        searched?: number;
+        summary?: string;
+        skipBreakdown?: {
+          listingsFetched?: number;
+          matchedFilters?: number;
+          alreadyTracked?: number;
+          eligible?: number;
+          skippedNonUs?: number;
+          skippedLowMatch?: number;
+          skippedDayCap?: boolean;
+          skippedNoResume?: boolean;
+        };
+        notifications: Array<{ type: string; title: string; body: string }>;
+      };
+      const appliedCount = result.applied?.length ?? 0;
+      const resumeBlocked = result.notifications.some((n) =>
+        n.title.toLowerCase().includes("resume required")
       );
-      if (resumeBlocked) {
+      const summary =
+        result.summary ||
+        `Applied ${appliedCount} · eligible ${result.searched ?? 0}`;
+
+      if (resumeBlocked || result.skipBreakdown?.skippedNoResume) {
         toast.error("Add your resume in Settings first", {
-          description: "Automation won’t apply until a resume is saved.",
+          description: summary,
+        });
+      } else if (appliedCount === 0) {
+        toast.message("Automation finished — 0 new applies", {
+          description: summary,
+          duration: 10_000,
         });
       } else {
         toast.success("Automation finished", {
-          description: `Applied to ${result.applied.length} role(s). Replied to ${result.emailsReplied} email(s).`,
+          description: summary,
         });
       }
       for (const n of result.notifications.slice(0, 3)) {

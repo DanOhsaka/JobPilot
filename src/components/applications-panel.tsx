@@ -9,8 +9,12 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import type { Application, ApplicationStatus, EmailMessage } from "@/lib/types";
 
-const FILTERS: Array<"all" | ApplicationStatus> = [
+type AppFilter = "in_scope" | "out_of_scope" | "all" | ApplicationStatus;
+
+const FILTERS: AppFilter[] = [
+  "in_scope",
   "all",
+  "out_of_scope",
   "awaiting_response",
   "interview",
   "applying",
@@ -18,6 +22,13 @@ const FILTERS: Array<"all" | ApplicationStatus> = [
   "offer",
   "rejected",
 ];
+
+function filterLabel(f: AppFilter): string {
+  if (f === "in_scope") return "In scope (US/SE)";
+  if (f === "out_of_scope") return "Out of scope";
+  if (f === "all") return "All";
+  return f.replaceAll("_", " ");
+}
 
 export function ApplicationsPanel({
   applications,
@@ -28,13 +39,19 @@ export function ApplicationsPanel({
   emails: EmailMessage[];
   onUpdate: (payload: { id: string; status?: string; notes?: string }) => Promise<void>;
 }) {
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
+  const [filter, setFilter] = useState<AppFilter>("in_scope");
+  const inScopeApps = useMemo(
+    () => applications.filter((a) => !a.outOfScope),
+    [applications]
+  );
   const [selectedId, setSelectedId] = useState<string | null>(
-    applications[0]?.id ?? null
+    inScopeApps[0]?.id ?? applications[0]?.id ?? null
   );
   const [notes, setNotes] = useState("");
 
   const filtered = useMemo(() => {
+    if (filter === "in_scope") return applications.filter((a) => !a.outOfScope);
+    if (filter === "out_of_scope") return applications.filter((a) => a.outOfScope);
     if (filter === "all") return applications;
     return applications.filter((a) => a.status === filter);
   }, [applications, filter]);
@@ -55,18 +72,24 @@ export function ApplicationsPanel({
               variant={filter === f ? "default" : "outline"}
               onClick={() => setFilter(f)}
             >
-              {f === "all" ? "All" : f.replaceAll("_", " ")}
+              {filterLabel(f)}
             </Button>
           ))}
         </div>
 
         {filtered.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center">
-            <p className="font-medium text-slate-800">No applications yet</p>
+            <p className="font-medium text-slate-800">
+              {filter === "in_scope"
+                ? "No in-scope applications yet"
+                : filter === "out_of_scope"
+                  ? "No out-of-scope applications"
+                  : "No applications yet"}
+            </p>
             <p className="mt-1 text-sm text-slate-500">
-              Configure preferred roles and work mode in Settings, then hit{" "}
-              <span className="font-medium">Run automation</span> — it only applies to
-              matching Software Engineer–related roles at or above your min match %.
+              {filter === "in_scope"
+                ? "Berlin / EU / internship apps are hidden here — open Out of scope to review them. Run automation only applies to US Software Engineer–related roles at or above your min match %."
+                : "Configure preferred roles and work mode in Settings, then hit Run automation — it only applies to matching Software Engineer–related roles at or above your min match %."}
             </p>
           </div>
         ) : (
@@ -82,7 +105,9 @@ export function ApplicationsPanel({
                 className={`w-full rounded-xl border p-4 text-left transition ${
                   selected?.id === app.id
                     ? "border-teal-700/30 bg-teal-50/70 shadow-sm"
-                    : "border-slate-200 bg-white hover:border-slate-300"
+                    : app.outOfScope
+                      ? "border-slate-200 bg-slate-50/80 opacity-80 hover:border-slate-300"
+                      : "border-slate-200 bg-white hover:border-slate-300"
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -96,8 +121,16 @@ export function ApplicationsPanel({
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                   <Badge variant="secondary">{app.matchScore}% match</Badge>
+                  {app.outOfScope ? (
+                    <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-900">
+                      Out of scope
+                    </Badge>
+                  ) : null}
                   <span>Updated {formatDistanceToNow(new Date(app.updatedAt), { addSuffix: true })}</span>
                 </div>
+                {app.outOfScope && app.outOfScopeReason ? (
+                  <p className="mt-2 text-xs text-amber-800/90">{app.outOfScopeReason}</p>
+                ) : null}
               </button>
             ))}
           </div>
@@ -117,8 +150,14 @@ export function ApplicationsPanel({
                 {selected.company} · {selected.source}
                 {selected.confirmationId ? ` · ${selected.confirmationId}` : ""}
               </p>
-              <div className="mt-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 <StatusBadge status={selected.status} />
+                {selected.outOfScope ? (
+                  <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-900">
+                    Out of scope
+                    {selected.outOfScopeReason ? ` · ${selected.outOfScopeReason}` : ""}
+                  </Badge>
+                ) : null}
               </div>
             </div>
 

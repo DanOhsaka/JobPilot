@@ -9,8 +9,11 @@ import {
 } from "./gmail/imap";
 import { applyReply, draftEmailReply } from "./gmail/responder";
 import { runApplicationPipeline } from "./jobs/apply";
-import { jobPassesSelectionFilters } from "./jobs/match";
-import { searchJobs } from "./jobs/search";
+import {
+  explainApplicationOutOfScope,
+  explainJobFilterRejection,
+} from "./jobs/match";
+import { searchJobsDetailed } from "./jobs/search";
 import { updateStore } from "./store";
 import type {
   AppNotification,
@@ -18,6 +21,27 @@ import type {
   AutomationSettings,
   EmailMessage,
 } from "./types";
+
+async function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`${label} timed out after ${ms / 1000}s`)),
+          ms
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function notify(
   type: AppNotification["type"],
@@ -40,7 +64,26 @@ function dayKey(d = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
+export type AutomationSkipBreakdown = {
+  listingsFetched: number;
+  matchedFilters: number;
+  alreadyTracked: number;
+  eligible: number;
+  applied: number;
+  skippedTitle: number;
+  skippedWorkMode: number;
+  skippedEmployment: number;
+  skippedNonUs: number;
+  skippedLowMatch: number;
+  skippedNewGradSoft: number;
+  skippedDayCap: boolean;
+  skippedNoResume: boolean;
+  skippedAutoApplyOff: boolean;
+  outOfScopeTagged: number;
+};
+
 export type AutomationResult = {
+  /** Eligible new roles after filters + de-dupe (legacy field name). */
   searched: number;
   applied: Application[];
   skipped: number;
@@ -51,11 +94,72 @@ export type AutomationResult = {
   notifications: AppNotification[];
   continuousEnabled: boolean;
   nextScheduledRun?: string;
+  skipBreakdown: AutomationSkipBreakdown;
+  /** Human-readable one-liner for toasts / CLI. */
+  summary: string;
 };
+
+function emptyBreakdown(): AutomationSkipBreakdown {
+  return {
+    listingsFetched: 0,
+    matchedFilters: 0,
+    alreadyTracked: 0,
+    eligible: 0,
+    applied: 0,
+    skippedTitle: 0,
+    skippedWorkMode: 0,
+    skippedEmployment: 0,
+    skippedNonUs: 0,
+    skippedLowMatch: 0,
+    skippedNewGradSoft: 0,
+    skippedDayCap: false,
+    skippedNoResume: false,
+    skippedAutoApplyOff: false,
+    outOfScopeTagged: 0,
+  };
+}
+
+function buildRunSummary(
+  breakdown: AutomationSkipBreakdown,
+  minMatchScore: number
+): string {
+  const parts = [
+    `Fetched ${breakdown.listingsFetched} listing(s)`,
+    `${breakdown.matchedFilters} passed filters (≥${minMatchScore}% / titles / work mode / US)`,
+    `${breakdown.alreadyTracked} already tracked`,
+    `applied ${breakdown.applied}`,
+  ];
+  const skipBits: string[] = [];
+  if (breakdown.skippedNonUs) skipBits.push(`${breakdown.skippedNonUs} non-US`);
+  if (breakdown.skippedTitle) skipBits.push(`${breakdown.skippedTitle} title`);
+  if (breakdown.skippedWorkMode) {
+    skipBits.push(`${breakdown.skippedWorkMode} work-mode`);
+  }
+  if (breakdown.skippedEmployment) {
+    skipBits.push(`${breakdown.skippedEmployment} not full-time`);
+  }
+  if (breakdown.skippedLowMatch) {
+    skipBits.push(`${breakdown.skippedLowMatch} below min match`);
+  }
+  if (breakdown.skippedNewGradSoft) {
+    skipBits.push(`${breakdown.skippedNewGradSoft} senior/non-new-grad`);
+  }
+  if (breakdown.skippedNoResume) skipBits.push("resume required");
+  if (breakdown.skippedDayCap) skipBits.push("daily cap reached");
+  if (breakdown.skippedAutoApplyOff) skipBits.push("auto-apply off");
+  if (skipBits.length) parts.push(`skipped: ${skipBits.join(", ")}`);
+  if (breakdown.outOfScopeTagged) {
+    parts.push(
+      `tagged ${breakdown.outOfScopeTagged} prior app(s) out-of-scope (excluded from Active counts)`
+    );
+  }
+  return parts.join(" · ");
+}
 
 export async function runAutomationCycle(
   overrides?: Partial<AutomationSettings>
 ): Promise<AutomationResult> {
+  const breakdown = emptyBreakdown();
   const result: AutomationResult = {
     searched: 0,
     applied: [],
@@ -66,6 +170,8 @@ export async function runAutomationCycle(
     emailsDrafted: 0,
     notifications: [],
     continuousEnabled: false,
+    skipBreakdown: breakdown,
+    summary: "",
   };
 
   await updateStore(async (data) => {
@@ -79,20 +185,52 @@ export async function runAutomationCycle(
       data.applicationsToday = 0;
     }
 
+    // Tag prior apps that violate current US / SE / full-time filters so
+    // Active counts reflect in-scope applies only.
+    let tagged = 0;
+    for (const app of data.applications) {
+      const reason = explainApplicationOutOfScope(app, data.profile);
+      if (reason) {
+        if (!app.outOfScope) tagged += 1;
+        app.outOfScope = true;
+        app.outOfScopeReason = reason;
+      } else if (app.outOfScope) {
+        app.outOfScope = false;
+        app.outOfScopeReason = undefined;
+      }
+    }
+    breakdown.outOfScopeTagged = tagged;
+
     const existingJobIds = new Set(data.applications.map((a) => a.jobId));
     // Search already filters by preferred SE titles + work mode + US-only; minScore
     // kept low so the Jobs tab can show near-misses, while apply uses the hard gate.
-    const liveJobs = await searchJobs(data.profile, {
+    const { jobs: liveJobs, funnel } = await searchJobsDetailed(data.profile, {
       minScore: 0,
       allowDemoFallback: settings.demoMode,
     });
     data.jobs = liveJobs;
+    breakdown.listingsFetched = funnel.fetched;
+    breakdown.skippedTitle = funnel.skippedTitle;
+    breakdown.skippedWorkMode = funnel.skippedWorkMode;
+    breakdown.skippedEmployment = funnel.skippedEmployment;
+    breakdown.skippedNonUs = funnel.skippedNonUs;
+    breakdown.skippedNewGradSoft = funnel.skippedNewGradSoft;
 
-    const matches = liveJobs
-      .filter((job) =>
-        jobPassesSelectionFilters(job, data.profile, settings.minMatchScore)
-      )
-      .filter((job) => !existingJobIds.has(job.id));
+    // Apply minMatchScore gate here (search used minScore: 0 for the Jobs tab).
+    for (const job of liveJobs) {
+      if (job.matchScore < settings.minMatchScore) breakdown.skippedLowMatch += 1;
+    }
+
+    const matched = liveJobs.filter(
+      (job) => !explainJobFilterRejection(job, data.profile, settings.minMatchScore)
+    );
+    breakdown.matchedFilters = matched.length;
+
+    const alreadyTracked = matched.filter((job) => existingJobIds.has(job.id));
+    breakdown.alreadyTracked = alreadyTracked.length;
+
+    const matches = matched.filter((job) => !existingJobIds.has(job.id));
+    breakdown.eligible = matches.length;
     result.searched = matches.length;
 
     const hasResume = Boolean(data.profile.resumeText.trim());
@@ -101,7 +239,11 @@ export async function runAutomationCycle(
       (settings.maxApplicationsPerDay ?? 20) - (data.applicationsToday ?? 0)
     );
 
-    if (settings.autoApply && !hasResume) {
+    if (!settings.autoApply) {
+      breakdown.skippedAutoApplyOff = true;
+      result.skipped = matches.length;
+    } else if (!hasResume) {
+      breakdown.skippedNoResume = true;
       const n = notify(
         "automation",
         "Resume required before applying",
@@ -110,7 +252,8 @@ export async function runAutomationCycle(
       data.notifications.unshift(n);
       result.notifications.push(n);
       result.skipped = matches.length;
-    } else if (settings.autoApply && remainingToday <= 0) {
+    } else if (remainingToday <= 0) {
+      breakdown.skippedDayCap = true;
       const n = notify(
         "automation",
         "Daily apply limit reached",
@@ -143,6 +286,13 @@ export async function runAutomationCycle(
         }
       );
 
+      // New applies that somehow fail scope still get tagged.
+      const scopeReason = explainApplicationOutOfScope(application, data.profile);
+      if (scopeReason) {
+        application.outOfScope = true;
+        application.outOfScopeReason = scopeReason;
+      }
+
       result.applied.push(application);
       data.applicationsToday = (data.applicationsToday ?? 0) + 1;
 
@@ -157,6 +307,7 @@ export async function runAutomationCycle(
         result.notifications.push(n);
       }
     }
+    breakdown.applied = result.applied.length;
 
     // Gmail: real IMAP when credentials exist; demo inbox only if demoMode.
     if (settings.gmailWatchEnabled) {
@@ -164,10 +315,10 @@ export async function runAutomationCycle(
       if (credentials) {
         try {
           const existingIds = new Set(data.emails.map((e) => e.id));
-          const inbound = await fetchJobEmailsFromGmail(
-            credentials,
-            data.applications,
-            existingIds
+          const inbound = await withTimeout(
+            fetchJobEmailsFromGmail(credentials, data.applications, existingIds),
+            25_000,
+            "Gmail watch"
           );
           for (const email of inbound) data.emails.unshift(email);
           if (inbound.length) {
@@ -302,10 +453,30 @@ export async function runAutomationCycle(
       }
     }
 
+    result.summary = buildRunSummary(breakdown, settings.minMatchScore);
+    result.skipBreakdown = { ...breakdown };
+
+    const zeroApplyHint =
+      result.applied.length === 0
+        ? breakdown.eligible === 0 && breakdown.alreadyTracked > 0
+          ? " No new roles — matching listings were already tracked."
+          : breakdown.listingsFetched === 0
+            ? " No live listings fetched (check network / try Demo mode)."
+            : breakdown.matchedFilters === 0
+              ? " Filters (US-only, titles, work mode, min match %) rejected every listing."
+              : breakdown.skippedDayCap
+                ? " Daily apply cap blocked new applies."
+                : breakdown.skippedNoResume
+                  ? " Add a resume in Settings to apply."
+                  : ""
+        : "";
+
     const runNote = notify(
       "automation",
-      "Automation run finished",
-      `Found ${result.searched} role(s) matching your titles, work mode, and ≥${settings.minMatchScore}% resume match; applied to ${result.applied.length}; drafted ${result.emailsDrafted} email(s); sent ${result.emailsReplied}.`
+      result.applied.length === 0
+        ? "Automation finished — 0 new applies"
+        : "Automation run finished",
+      `${result.summary}.${zeroApplyHint} Drafted ${result.emailsDrafted} email(s); sent ${result.emailsReplied}.`
     );
     data.notifications.unshift(runNote);
     result.notifications.push(runNote);
@@ -322,6 +493,9 @@ export async function runAutomationCycle(
     return data;
   });
 
+  if (!result.summary) {
+    result.summary = buildRunSummary(breakdown, 0);
+  }
   return result;
 }
 
