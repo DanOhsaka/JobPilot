@@ -49,8 +49,8 @@ export function EmailsPanel({
         <p className="font-medium text-slate-800">Gmail inbox is quiet</p>
         <p className="mt-1 text-sm text-slate-500">
           Connect Gmail in Settings (address + app password), enable Watch Gmail, then
-          run automation. Job-related threads are matched to applications and get a
-          context-aware draft for you to approve.
+          run automation. Only mail matched to your applications—or clear recruiter
+          asks that need a reply—shows here. No-reply / ATS auto-acks stay FYI.
         </p>
       </div>
     );
