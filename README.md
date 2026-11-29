@@ -57,15 +57,47 @@ Locally, the same materials append to `data/applications-artifacts.csv`. On Verc
 
 ## What each run does
 
-1. Searches live boards (Remotive / Arbeitnow / RemoteOK) scored to your resume profile
+1. Searches many public boards in parallel (timeout-safe), scored to your resume profile
 2. Applies up to max/run and max/day, writing timeline events as it goes
-3. Notifies on submit
+3. Notifies on submit (including `N sources / M raw / K after filters` when nothing new matched)
 4. Fetches job-related Gmail (IMAP) when credentials exist; demo inbox if Demo mode is on
 5. Drafts (and optionally sends) context-aware replies; updates application status
 
+## Job sources
+
+Always-on public JSON / RSS (no keys):
+
+| Source | Notes |
+|---|---|
+| **Remotive** | Remote software-dev category API |
+| **RemoteOK** | Public JSON feed |
+| **Jobicy** | Public jobs API, `geo=usa` |
+| **Himalayas** | Public search API, United States |
+| **We Work Remotely** | Programming RSS |
+| **Arbeitnow** | Public API with remote + US-biased query |
+| **Greenhouse** | Public board JSON for known tech employers |
+| **Lever** | Public postings JSON for known tech employers |
+
+Optional env keys (skipped cleanly when unset):
+
+```
+# USAJobs — https://developer.usajobs.gov/
+USAJOBS_API_KEY=…
+USAJOBS_USER_AGENT=you@email.com   # email used when requesting the key
+
+# Adzuna — https://developer.adzuna.com/
+ADZUNA_APP_ID=…
+ADZUNA_APP_KEY=…
+
+# Findwork — https://findwork.dev/developers/
+FINDWORK_API_KEY=…
+```
+
+Queries bias toward Software Engineer / Backend / Full Stack / new grad + United States / Remote US, then Settings filters (SE titles, work mode, full-time, US-only, min match %) still apply. Results are deduped by URL and company+title.
+
 ## Honest limits
 
-LinkedIn / Indeed / Greenhouse CAPTCHA-gated forms cannot be fully auto-submitted from a personal browserless deploy. ApplyPilot applies where the board allows a direct apply URL / public API path, and always records the attempt on your dashboard so you can finish manual steps when needed.
+LinkedIn / Indeed (and CAPTCHA-gated apply forms) are **not** fully automatable from a Vercel / browserless deploy. ApplyPilot discovers openings from official public APIs, JSON boards, and RSS, applies where a direct apply URL / public path works, and always records the attempt so you can finish manual steps on LinkedIn/Indeed when needed.
 
 ## Persistence
 

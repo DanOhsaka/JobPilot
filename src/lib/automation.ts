@@ -16,7 +16,7 @@ import {
 import { applyReply, draftEmailReply } from "./gmail/responder";
 import { runApplicationPipeline } from "./jobs/apply";
 import { jobPassesSelectionFilters } from "./jobs/match";
-import { searchJobs } from "./jobs/search";
+import { formatSearchStatsSummary, searchJobs, type JobSearchStats } from "./jobs/search";
 import { updateStore } from "./store";
 import type {
   AppNotification,
@@ -57,6 +57,7 @@ export type AutomationResult = {
   notifications: AppNotification[];
   continuousEnabled: boolean;
   nextScheduledRun?: string;
+  searchStats?: JobSearchStats;
 };
 
 export async function runAutomationCycle(
@@ -88,11 +89,13 @@ export async function runAutomationCycle(
     const existingJobIds = new Set(data.applications.map((a) => a.jobId));
     // Search already filters by preferred SE titles + work mode + US-only; minScore
     // kept low so the Jobs tab can show near-misses, while apply uses the hard gate.
-    const liveJobs = await searchJobs(data.profile, {
+    const searchResult = await searchJobs(data.profile, {
       minScore: 0,
       allowDemoFallback: settings.demoMode,
     });
+    const liveJobs = searchResult.jobs;
     data.jobs = liveJobs;
+    result.searchStats = searchResult.stats;
 
     const matches = liveJobs
       .filter((job) =>
@@ -353,10 +356,19 @@ export async function runAutomationCycle(
       }
     }
 
+    const statsLine = result.searchStats
+      ? formatSearchStatsSummary(result.searchStats)
+      : "";
+    const zeroHint =
+      result.searched === 0 && statsLine
+        ? ` No new apply targets — ${statsLine}.`
+        : "";
     const runNote = notify(
       "automation",
       "Automation run finished",
-      `Found ${result.searched} role(s) matching your titles, work mode, and ≥${settings.minMatchScore}% resume match; applied to ${result.applied.length}; drafted ${result.emailsDrafted} email(s); sent ${result.emailsReplied}.`
+      result.searched === 0
+        ? `Applied to 0 new roles.${zeroHint} Search tab shows ${liveJobs.length} listing(s) after filters. Drafted ${result.emailsDrafted} email(s); sent ${result.emailsReplied}.`
+        : `Found ${result.searched} new role(s) matching titles, work mode, and ≥${settings.minMatchScore}% resume match (${statsLine}); applied to ${result.applied.length}; drafted ${result.emailsDrafted} email(s); sent ${result.emailsReplied}.`
     );
     data.notifications.unshift(runNote);
     result.notifications.push(runNote);

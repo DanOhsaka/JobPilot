@@ -55,9 +55,27 @@ export function AppShell() {
       const resumeBlocked = (result.notifications as Array<{ title: string }>).some(
         (n) => n.title.toLowerCase().includes("resume required")
       );
+      const stats = result.searchStats as
+        | {
+            sourcesAttempted?: number;
+            rawCount?: number;
+            afterFilters?: number;
+          }
+        | undefined;
+      const statsLine =
+        stats && typeof stats.sourcesAttempted === "number"
+          ? `Searched ${stats.sourcesAttempted} sources / ${stats.rawCount ?? 0} raw / ${stats.afterFilters ?? 0} after filters`
+          : null;
+
       if (resumeBlocked) {
         toast.error("Add your resume in Settings first", {
           description: "Automation won’t apply until a resume is saved.",
+        });
+      } else if (result.searched === 0 || result.applied.length === 0) {
+        toast.message("Automation finished — 0 new roles to apply", {
+          description:
+            statsLine ??
+            "No new matches after Settings filters. Check the Search tab.",
         });
       } else {
         toast.success("Automation finished", {
@@ -116,9 +134,9 @@ export function AppShell() {
               Your job search, applied and tracked
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-slate-600">
-              Searches Software Engineer–related roles that match your Settings filters
-              (titles, Remote / Onsite / Full-time, min resume match %), applies with your
-              resume, and tracks each application’s timeline.
+              Searches Software Engineer–related roles across many public boards that match
+              your Settings filters (titles, Remote / Onsite / Full-time, min resume match %),
+              applies with your resume, and tracks each application’s timeline.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

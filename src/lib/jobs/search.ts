@@ -1,5 +1,5 @@
 import type { JobListing, UserProfile } from "../types";
-import { fetchLiveJobs } from "./providers";
+import { fetchLiveJobs, type ProviderFetchStats } from "./providers";
 import { DEMO_JOBS } from "../seed";
 import {
   jobMatchesEmploymentType,
@@ -18,10 +18,29 @@ const NEW_GRAD_RE =
 
 const SENIOR_RE = /senior|staff|principal|director|manager|lead\b|architect|ii\b|iii\b/i;
 
+export type JobSearchStats = ProviderFetchStats & {
+  afterFilters: number;
+  usedDemoFallback: boolean;
+};
+
+export type JobSearchResult = {
+  jobs: JobListing[];
+  stats: JobSearchStats;
+};
+
+const EMPTY_STATS: JobSearchStats = {
+  sourcesAttempted: 0,
+  sourcesSucceeded: 0,
+  sourceNames: [],
+  rawCount: 0,
+  afterFilters: 0,
+  usedDemoFallback: false,
+};
+
 export async function searchJobs(
   profile: UserProfile,
   options?: { query?: string; minScore?: number; allowDemoFallback?: boolean }
-): Promise<JobListing[]> {
+): Promise<JobSearchResult> {
   const query = options?.query?.trim() ?? "";
   const minScore = options?.minScore ?? 0;
   const preferNewGrad = profile.preferNewGrad !== false;
@@ -31,21 +50,32 @@ export async function searchJobs(
   const usOnly = resolveUsOnly(profile);
 
   let listings: JobListing[] = [];
+  let providerStats: ProviderFetchStats = {
+    sourcesAttempted: 0,
+    sourcesSucceeded: 0,
+    sourceNames: [],
+    rawCount: 0,
+  };
+  let usedDemoFallback = false;
+
   try {
-    listings = await fetchLiveJobs({
+    const live = await fetchLiveJobs({
       preferredTitles,
       preferNewGrad,
       query: query || undefined,
     });
+    listings = live.jobs;
+    providerStats = live.stats;
   } catch (error) {
     console.error("Live job search failed", error);
   }
 
   if (!listings.length && options?.allowDemoFallback !== false) {
     listings = DEMO_JOBS.map((job) => ({ ...job }));
+    usedDemoFallback = true;
   }
 
-  return listings
+  const filtered = listings
     .map((job) => ({
       ...job,
       matchScore: scoreJobMatchPercent(job, profile),
@@ -73,5 +103,20 @@ export async function searchJobs(
         .some((part) => hay.includes(part.replace(/"/g, "")));
     })
     .sort((a, b) => b.matchScore - a.matchScore)
-    .slice(0, 40);
+    .slice(0, 80);
+
+  return {
+    jobs: filtered,
+    stats: {
+      ...providerStats,
+      afterFilters: filtered.length,
+      usedDemoFallback,
+    },
+  };
 }
+
+export function formatSearchStatsSummary(stats: JobSearchStats): string {
+  return `searched ${stats.sourcesAttempted} sources / ${stats.rawCount} raw / ${stats.afterFilters} after filters`;
+}
+
+export { EMPTY_STATS };

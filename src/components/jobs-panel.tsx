@@ -20,10 +20,12 @@ export function JobsPanel({
           Live job matches
         </h2>
         <p className="text-sm text-slate-600">
-          Software Engineer–family roles from public boards, filtered by your Settings
-          (preferred titles, Remote / Hybrid / Onsite / Full-time, United States only) and
-          ranked as a resume match %. Run automation only applies when those filters and
-          your minimum match % all pass.
+          Software Engineer–family roles from public boards (Remotive, RemoteOK, Jobicy,
+          Himalayas, We Work Remotely, Greenhouse, Lever, Arbeitnow, plus optional USAJobs /
+          Adzuna / Findwork keys), filtered by your Settings (preferred titles, Remote /
+          Hybrid / Onsite / Full-time, United States only) and ranked as a resume match %.
+          LinkedIn / Indeed full scrape is not available from this deploy. Run automation
+          only applies when those filters and your minimum match % all pass.
         </p>
       </div>
 

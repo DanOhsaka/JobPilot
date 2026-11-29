@@ -2,6 +2,8 @@ import { connection, NextResponse } from "next/server";
 import { runAutomationCycle } from "@/lib/automation";
 import { readStore } from "@/lib/store";
 
+export const maxDuration = 60;
+
 function authorized(request: Request): boolean {
   const secret = process.env.CRON_SECRET;
   // Official Vercel Cron invocations include this header.

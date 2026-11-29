@@ -30,11 +30,25 @@ export function ContinuousRunner({
       try {
         const result = (await onRan()) as {
           applied?: unknown[];
+          searched?: number;
           emailsDrafted?: number;
           emailsReplied?: number;
+          searchStats?: {
+            sourcesAttempted?: number;
+            rawCount?: number;
+            afterFilters?: number;
+          };
         };
+        const stats = result.searchStats;
+        const statsLine =
+          stats && typeof stats.sourcesAttempted === "number"
+            ? ` · ${stats.sourcesAttempted} sources / ${stats.rawCount ?? 0} raw / ${stats.afterFilters ?? 0} after filters`
+            : "";
         toast.message("Continuous run finished", {
-          description: `Applied ${result.applied?.length ?? 0} · drafts ${result.emailsDrafted ?? 0} · sent ${result.emailsReplied ?? 0}`,
+          description:
+            (result.searched ?? 0) === 0
+              ? `0 new roles${statsLine}`
+              : `Applied ${result.applied?.length ?? 0} · drafts ${result.emailsDrafted ?? 0} · sent ${result.emailsReplied ?? 0}${statsLine}`,
         });
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Continuous run failed");
