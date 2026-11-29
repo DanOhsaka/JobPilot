@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { NextResponse } from "next/server";
+import { mergeAppData } from "@/lib/merge-state";
 import { readStore, storeBackendInfo, writeStore } from "@/lib/store";
 import type { AppData } from "@/lib/types";
 
@@ -35,13 +36,14 @@ export async function PUT(request: Request) {
       );
     }
 
-    const merged: AppData = {
+    const incoming: AppData = {
       profile: body.profile,
       settings: body.settings,
       jobs: Array.isArray(body.jobs) ? body.jobs : [],
       applications: Array.isArray(body.applications) ? body.applications : [],
       emails: Array.isArray(body.emails) ? body.emails : [],
       notifications: Array.isArray(body.notifications) ? body.notifications : [],
+      artifacts: Array.isArray(body.artifacts) ? body.artifacts : [],
       lastAutomationRun: body.lastAutomationRun,
       nextScheduledRun: body.nextScheduledRun,
       applicationsDayKey: body.applicationsDayKey,
@@ -49,6 +51,10 @@ export async function PUT(request: Request) {
       savedAt: body.savedAt,
     };
 
+    // Union with current store so an older browser cache cannot wipe apps that
+    // a concurrent automation instance already wrote (Wrapbook vs Vultr bug).
+    const current = await readStore();
+    const merged = mergeAppData(current, incoming);
     const data = await writeStore(merged);
     return NextResponse.json(data);
   } catch (error) {

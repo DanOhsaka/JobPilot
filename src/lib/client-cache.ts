@@ -1,6 +1,8 @@
+import { mergeAppData } from "./merge-state";
 import type { AppData } from "./types";
 
 export const CLIENT_CACHE_KEY = "applypilot:app-data:v1";
+export { mergeAppData, mergeAppliedIntoData, unionById } from "./merge-state";
 
 const SEED_EMAIL = "alex.rivera@example.com";
 const SEED_NAME = "Alex Rivera";
@@ -99,18 +101,29 @@ function richness(data: AppData): number {
   return score;
 }
 
-/** Prefer browser cache when the server returned empty/seed or older data. */
+/**
+ * Prefer browser cache when the server returned empty/seed or older data.
+ * Never prefer local solely because it has Gmail credentials when the server
+ * has a strictly newer savedAt with more applications — callers should merge.
+ */
 export function shouldPreferClientCache(server: AppData, local: AppData): boolean {
   if (isSeedLike(local)) return false;
   if (isSeedLike(server)) return true;
 
-  const localScore = richness(local);
-  const serverScore = richness(server);
-  if (localScore > serverScore + 10) return true;
-
   const serverAt = Date.parse(server.savedAt ?? "") || 0;
   const localAt = Date.parse(local.savedAt ?? "") || 0;
-  if (localAt > serverAt + 1000) return true;
+  const serverApps = server.applications?.length ?? 0;
+  const localApps = local.applications?.length ?? 0;
+
+  // Newer server with at least as many apps always wins the "prefer local?" test.
+  // Callers still merge so Gmail credentials from local are not lost.
+  if (serverAt > localAt + 1000 && serverApps >= localApps) return false;
+
+  const localScore = richness(local);
+  const serverScore = richness(server);
+  if (localScore > serverScore + 10 && localAt >= serverAt - 1000) return true;
+
+  if (localAt > serverAt + 1000 && localApps >= serverApps) return true;
 
   // Same seed identity on server but local has user credentials / resume.
   if (
@@ -121,4 +134,18 @@ export function shouldPreferClientCache(server: AppData, local: AppData): boolea
   }
 
   return false;
+}
+
+/** Reconcile server + local: always union applications; never drop the larger set. */
+export function reconcileClientAndServer(
+  server: AppData,
+  local: AppData | null
+): AppData {
+  if (!local) return server;
+  if (isSeedLike(local) && !isSeedLike(server)) return server;
+  if (isSeedLike(server) && hasUserOwnedData(local)) {
+    // Still merge so any server-side apps from a parallel instance aren't lost.
+    return mergeAppData(local, server);
+  }
+  return mergeAppData(server, local);
 }

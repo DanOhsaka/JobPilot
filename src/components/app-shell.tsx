@@ -52,8 +52,10 @@ export function AppShell() {
   async function handleRun() {
     try {
       const result = await runAutomation();
-      const resumeBlocked = (result.notifications as Array<{ title: string }>).some(
-        (n) => n.title.toLowerCase().includes("resume required")
+      const notifications = result.notifications ?? [];
+      const applied = result.applied ?? [];
+      const resumeBlocked = notifications.some((n) =>
+        n.title.toLowerCase().includes("resume required")
       );
       const stats = result.searchStats as
         | {
@@ -71,7 +73,7 @@ export function AppShell() {
         toast.error("Add your resume in Settings first", {
           description: "Automation won’t apply until a resume is saved.",
         });
-      } else if (result.searched === 0 || result.applied.length === 0) {
+      } else if ((result.searched ?? 0) === 0 || applied.length === 0) {
         toast.message("Automation finished — 0 new roles to apply", {
           description:
             statsLine ??
@@ -79,14 +81,22 @@ export function AppShell() {
         });
       } else {
         toast.success("Automation finished", {
-          description: `Applied to ${result.applied.length} role(s). Replied to ${result.emailsReplied} email(s).`,
+          description: `Applied to ${applied.length} role(s). Replied to ${result.emailsReplied ?? 0} email(s).`,
         });
       }
-      for (const n of result.notifications.slice(0, 3)) {
+      for (const n of notifications.slice(0, 6)) {
         if (n.type === "application_submitted") {
           toast.message(n.title, { description: n.body });
         }
         if (n.type === "email_needs_response" || n.type === "email_replied") {
+          toast.message(n.title, { description: n.body });
+        }
+        if (
+          n.type === "automation" &&
+          (n.title.toLowerCase().includes("gmail") ||
+            n.title.toLowerCase().includes("cover letter") ||
+            n.title.toLowerCase().includes("connect gmail"))
+        ) {
           toast.message(n.title, { description: n.body });
         }
       }

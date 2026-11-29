@@ -6,10 +6,17 @@ import {
   hasUserOwnedData,
   isSeedLike,
   readClientCache,
+  reconcileClientAndServer,
   shouldPreferClientCache,
   writeClientCache,
 } from "@/lib/client-cache";
-import type { AppData, AutomationSettings, UserProfile } from "@/lib/types";
+import { mergeAppliedIntoData, mergeAppData } from "@/lib/merge-state";
+import type {
+  AppData,
+  Application,
+  AutomationSettings,
+  UserProfile,
+} from "@/lib/types";
 
 function stripPersistenceMeta(json: AppData & { _persistence?: unknown }): AppData {
   const { _persistence: _, ...rest } = json;
@@ -24,14 +31,18 @@ export function useAppData(pollMs = 2500) {
   const [localSaveAt, setLocalSaveAt] = useState<string | null>(null);
   const hydrating = useRef(false);
   const lastPushedAt = useRef(0);
+  /** Skip one poll overwrite right after a successful automation merge. */
+  const holdUntil = useRef(0);
 
   const applyData = useCallback((next: AppData, persistLocal = true) => {
     // Never paint or cache ephemeral Alex Rivera seed over richer local data.
     if (isSeedLike(next)) {
       const existing = readClientCache();
       if (hasUserOwnedData(existing)) {
-        setData(existing);
-        setLocalSaveAt(existing!.savedAt ?? null);
+        const merged = mergeAppData(existing!, next);
+        setData(merged);
+        setLocalSaveAt(merged.savedAt ?? null);
+        writeClientCache(merged);
         return;
       }
     }
@@ -66,12 +77,9 @@ export function useAppData(pollMs = 2500) {
         });
         if (!res.ok) throw new Error("Failed to restore state");
         const json = stripPersistenceMeta((await res.json()) as AppData);
-        // Server may still be another cold instance later — keep local authoritative.
-        if (hasUserOwnedData(json) || !hasUserOwnedData(local)) {
-          applyData(json);
-        } else {
-          applyData(local);
-        }
+        // Server merges applications — keep the union authoritative locally.
+        const merged = mergeAppData(local, json);
+        applyData(merged);
       } catch (err) {
         console.warn("Could not rehydrate server from localStorage", err);
         applyData(local);
@@ -89,14 +97,33 @@ export function useAppData(pollMs = 2500) {
       const json = stripPersistenceMeta((await res.json()) as AppData);
       const local = readClientCache();
 
-      if (local && shouldPreferClientCache(json, local)) {
-        applyData(local);
-        void pushLocalToServer(local);
-      } else if (isSeedLike(json) && hasUserOwnedData(local)) {
-        applyData(local!);
-        void pushLocalToServer(local!);
-      } else {
-        applyData(json);
+      // Right after an automation run, don't let a lagging instance clobber
+      // the merged local snapshot that already includes new applications.
+      if (Date.now() < holdUntil.current && local && hasUserOwnedData(local)) {
+        const localApps = local.applications?.length ?? 0;
+        const serverApps = json.applications?.length ?? 0;
+        if (localApps > serverApps) {
+          applyData(reconcileClientAndServer(json, local));
+          void pushLocalToServer(reconcileClientAndServer(json, local));
+          setError(null);
+          return;
+        }
+      }
+
+      const reconciled = reconcileClientAndServer(json, local);
+      applyData(reconciled);
+
+      // If local had credentials/profile the server lacked, push the union back.
+      if (
+        local &&
+        hasUserOwnedData(local) &&
+        (shouldPreferClientCache(json, local) ||
+          (isSeedLike(json) && hasUserOwnedData(local)) ||
+          Boolean(local.settings?.gmailUser?.trim()) !==
+            Boolean(json.settings?.gmailUser?.trim()) ||
+          (local.applications?.length ?? 0) > (json.applications?.length ?? 0))
+      ) {
+        void pushLocalToServer(reconciled);
       }
       setError(null);
     } catch (err) {
@@ -128,22 +155,90 @@ export function useAppData(pollMs = 2500) {
   const runAutomation = useCallback(async () => {
     setRunning(true);
     try {
+      // Restore Gmail + profile from localStorage onto the server before apply
+      // so cold instances can SMTP self-email and keep user resume filters.
+      const local = readClientCache() ?? data;
+      if (local && hasUserOwnedData(local)) {
+        lastPushedAt.current = 0;
+        await pushLocalToServer(local);
+      }
+
+      const settingsPayload =
+        local || data
+          ? {
+              settings: {
+                gmailUser:
+                  local?.settings?.gmailUser || data?.settings?.gmailUser,
+                gmailAppPassword:
+                  local?.settings?.gmailAppPassword ||
+                  data?.settings?.gmailAppPassword,
+              },
+              profile: local?.profile || data?.profile,
+              clientState: local ?? data ?? undefined,
+            }
+          : {};
+
       const res = await fetch("/api/automation/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify(settingsPayload),
       });
       if (!res.ok) throw new Error("Automation failed");
-      const result = await res.json();
+      const result = (await res.json()) as {
+        applied?: Application[];
+        notifications?: Array<{ type: string; title: string; body: string }>;
+        applications?: Application[];
+        state?: AppData;
+        searched?: number;
+        emailsReplied?: number;
+        emailsDrafted?: number;
+        emailsScanned?: number;
+        emailsNeedingResponse?: number;
+        continuousEnabled?: boolean;
+        nextScheduledRun?: string;
+        searchStats?: unknown;
+        skipped?: number;
+      };
+
+      // Immediately merge returned applications into client + localStorage so a
+      // lagging refresh cannot show the pre-run (smaller) cache.
+      const base = readClientCache() ?? data;
+      if (base) {
+        const fromResult =
+          result.state ??
+          (result.applications
+            ? { ...base, applications: result.applications }
+            : null);
+        let next = base;
+        if (fromResult) {
+          next = mergeAppData(base, stripPersistenceMeta(fromResult as AppData));
+        }
+        if (result.applied?.length) {
+          next = mergeAppliedIntoData(next, result.applied);
+        }
+        if (result.nextScheduledRun !== undefined) {
+          next = { ...next, nextScheduledRun: result.nextScheduledRun };
+        }
+        next = {
+          ...next,
+          lastAutomationRun: new Date().toISOString(),
+          savedAt: new Date().toISOString(),
+        };
+        applyData(next);
+        holdUntil.current = Date.now() + 8000;
+        // Persist the richer snapshot so the next poll cannot shrink the list.
+        lastPushedAt.current = 0;
+        void pushLocalToServer(next);
+      }
+
       await refresh();
-      // Re-read after refresh — ensure cache holds whatever the UI shows.
       const current = readClientCache();
       if (hasUserOwnedData(current)) writeClientCache(current!);
       return result;
     } finally {
       setRunning(false);
     }
-  }, [refresh]);
+  }, [applyData, data, pushLocalToServer, refresh]);
 
   const saveSettings = useCallback(
     async (payload: {
@@ -175,6 +270,7 @@ export function useAppData(pollMs = 2500) {
         setData(next);
         setLocalSaveAt(next.savedAt ?? new Date().toISOString());
         // Push full snapshot so other cold instances can catch up via remote/disk.
+        lastPushedAt.current = 0;
         void pushLocalToServer(next);
       }
       await refresh();
@@ -228,6 +324,7 @@ export function useAppData(pollMs = 2500) {
     clearClientCache();
     setLocalSaveAt(null);
     lastPushedAt.current = 0;
+    holdUntil.current = 0;
     await fetch("/api/reset", { method: "POST" });
     await refresh();
   }, [refresh]);

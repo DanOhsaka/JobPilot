@@ -1,6 +1,9 @@
 /**
  * Simulates: save user profile → server returns stamped Alex Rivera seed →
  * client must keep user data (the Vercel hard-refresh failure mode).
+ *
+ * Also: older local cache (Vultr only) must not wipe a newer server run that
+ * added Wrapbook — merge unions applications by id and prefers max(savedAt).
  */
 import assert from "node:assert/strict";
 
@@ -28,16 +31,100 @@ function isSeedLike(data) {
   return looksLikeSeedName;
 }
 
+function ts(value) {
+  return Date.parse(value ?? "") || 0;
+}
+
+function unionById(left, right, getAt) {
+  const map = new Map();
+  for (const item of left ?? []) map.set(item.id, item);
+  for (const item of right ?? []) {
+    const prev = map.get(item.id);
+    if (!prev || getAt(item) >= getAt(prev)) map.set(item.id, item);
+  }
+  return Array.from(map.values());
+}
+
+function pickString(...candidates) {
+  for (const c of candidates) {
+    if (c?.trim()) return c;
+  }
+  return undefined;
+}
+
+function isSeedProfile(profile) {
+  if (!profile) return true;
+  const resume = (profile.resumeText ?? "").trim();
+  const hasCustomResume =
+    Boolean(profile.resumeUploadedAt) ||
+    Boolean(profile.resumeFileName && !/alex|seed|demo/i.test(profile.resumeFileName)) ||
+    Boolean(resume && !resume.includes(SEED_RESUME_SNIPPET));
+  if (hasCustomResume) return false;
+  return (
+    (profile.fullName === SEED_NAME || !profile.fullName?.trim()) &&
+    (profile.email === SEED_EMAIL || !profile.email?.trim())
+  );
+}
+
+function mergeAppData(a, b) {
+  const aAt = ts(a.savedAt);
+  const bAt = ts(b.savedAt);
+  const preferB = bAt > aAt;
+  const applications = unionById(
+    a.applications,
+    b.applications,
+    (app) => ts(app.updatedAt)
+  );
+  const settingsBase = preferB
+    ? { ...a.settings, ...b.settings }
+    : { ...b.settings, ...a.settings };
+  const settings = {
+    ...settingsBase,
+    gmailUser: pickString(b.settings?.gmailUser, a.settings?.gmailUser),
+    gmailAppPassword: pickString(
+      b.settings?.gmailAppPassword,
+      a.settings?.gmailAppPassword
+    ),
+  };
+  const aSeed = isSeedProfile(a.profile);
+  const bSeed = isSeedProfile(b.profile);
+  let profile;
+  if (aSeed && !bSeed) profile = { ...a.profile, ...b.profile };
+  else if (bSeed && !aSeed) profile = { ...b.profile, ...a.profile };
+  else profile = preferB ? { ...a.profile, ...b.profile } : { ...b.profile, ...a.profile };
+  return {
+    profile,
+    settings,
+    applications,
+    emails: unionById(a.emails, b.emails, (e) => ts(e.receivedAt)),
+    notifications: unionById(a.notifications, b.notifications, (n) => ts(n.createdAt)),
+    jobs: a.jobs || b.jobs || [],
+    savedAt: new Date(Math.max(aAt, bAt, Date.now())).toISOString(),
+  };
+}
+
 function shouldPreferClientCache(server, local) {
   if (isSeedLike(local)) return false;
   if (isSeedLike(server)) return true;
   const serverAt = Date.parse(server.savedAt ?? "") || 0;
   const localAt = Date.parse(local.savedAt ?? "") || 0;
-  if (localAt > serverAt + 1000) return true;
+  const serverApps = server.applications?.length ?? 0;
+  const localApps = local.applications?.length ?? 0;
+  if (serverAt > localAt + 1000 && serverApps >= localApps) return false;
+  if (localAt > serverAt + 1000 && localApps >= serverApps) return true;
   if (server.profile.email === SEED_EMAIL && local.profile.email !== SEED_EMAIL) {
     return true;
   }
   return false;
+}
+
+function reconcileClientAndServer(server, local) {
+  if (!local) return server;
+  if (isSeedLike(local) && !isSeedLike(server)) return server;
+  if (isSeedLike(server) && !isSeedLike(local)) {
+    return mergeAppData(local, server);
+  }
+  return mergeAppData(server, local);
 }
 
 const userLocal = {
@@ -52,7 +139,7 @@ const userLocal = {
     gmailUser: "umehchukwuebuka@gmail.com",
     gmailAppPassword: "abcd efgh ijkl mnop",
   },
-  applications: [{ id: "1" }],
+  applications: [{ id: "1", updatedAt: "2026-11-28T12:00:00.000Z", company: "Vultr" }],
   emails: [],
   savedAt: "2026-11-28T12:05:00.000Z",
 };
@@ -80,16 +167,94 @@ assert.equal(
   "local user must win over stamped seed"
 );
 
-// After "refresh", UI must keep local — never replace with seed
 function resolveAfterRefresh(server, local) {
-  if (local && shouldPreferClientCache(server, local)) return local;
-  if (isSeedLike(server) && local && !isSeedLike(local)) return local;
-  return server;
+  return reconcileClientAndServer(server, local);
 }
 
 const shown = resolveAfterRefresh(stampedSeedServer, userLocal);
 assert.equal(shown.profile.fullName, "Chukwuebuka Umeh");
 assert.equal(shown.settings.gmailUser, "umehchukwuebuka@gmail.com");
 assert.equal(shown.applications.length, 1);
+
+// --- Wrapbook regression: older local (Vultr) must not drop newer server app ---
+const localVultrOnly = {
+  profile: userLocal.profile,
+  settings: userLocal.settings,
+  applications: [
+    {
+      id: "vultr",
+      company: "Vultr",
+      title: "Senior Software Engineer, Cloud Networking",
+      updatedAt: "2026-11-28T23:43:00.000Z",
+    },
+  ],
+  emails: [],
+  notifications: [],
+  jobs: [],
+  savedAt: "2026-11-28T23:50:00.000Z",
+};
+
+const serverWithWrapbook = {
+  profile: {
+    fullName: "Alex Rivera",
+    email: "alex.rivera@example.com",
+    resumeText: "user resume",
+  },
+  settings: { autoSearch: true, autoApply: true },
+  applications: [
+    {
+      id: "vultr",
+      company: "Vultr",
+      title: "Senior Software Engineer, Cloud Networking",
+      updatedAt: "2026-11-28T23:43:00.000Z",
+    },
+    {
+      id: "wrapbook",
+      company: "Wrapbook",
+      title: "Senior Software Engineer II, Applied AI",
+      updatedAt: "2026-11-29T06:40:00.000Z",
+      confirmationId: "CONF-1SOI1C",
+    },
+  ],
+  emails: [],
+  notifications: [
+    {
+      id: "n1",
+      type: "application_submitted",
+      title: "Applied to Senior Software Engineer II, Applied AI",
+      body: "Submitted to Wrapbook…",
+      createdAt: "2026-11-29T06:40:00.000Z",
+      read: false,
+    },
+  ],
+  jobs: [],
+  savedAt: "2026-11-29T06:40:05.000Z",
+};
+
+assert.equal(
+  shouldPreferClientCache(serverWithWrapbook, localVultrOnly),
+  false,
+  "must NOT prefer older smaller local over newer server with Wrapbook"
+);
+
+const merged = reconcileClientAndServer(serverWithWrapbook, localVultrOnly);
+assert.equal(merged.applications.length, 2, "union keeps Vultr + Wrapbook");
+assert.ok(
+  merged.applications.some((a) => a.company === "Wrapbook"),
+  "Wrapbook present after merge"
+);
+assert.ok(
+  merged.applications.some((a) => a.company === "Vultr"),
+  "Vultr present after merge"
+);
+assert.equal(
+  merged.settings.gmailUser,
+  "umehchukwuebuka@gmail.com",
+  "Gmail credentials from local survive merge"
+);
+
+// PUT restore of older local against richer server must still keep Wrapbook
+const afterPut = mergeAppData(serverWithWrapbook, localVultrOnly);
+assert.equal(afterPut.applications.length, 2, "PUT merge does not shrink apps");
 
 console.log("verify-persistence: OK");

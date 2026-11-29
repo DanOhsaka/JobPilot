@@ -142,7 +142,10 @@ export async function runAutomationCycle(
     result.skipped = Math.max(0, matches.length - batch.length);
 
     // Resolve Gmail early so successful applies can email cover letters to self.
+    // Credentials come from settings (restored from localStorage before run) or
+    // env GMAIL_USER / GMAIL_APP_PASSWORD on the host.
     const credentials = resolveGmailCredentials(settings);
+    let warnedMissingGmail = false;
 
     for (const job of batch) {
       const application = await runApplicationPipeline(
@@ -163,33 +166,48 @@ export async function runAutomationCycle(
       upsertArtifactInStore(data, artifact);
       await appendApplicationArtifact(artifact);
 
-      if (credentials && application.coverLetter) {
-        try {
-          await emailApplicationPacketToSelf({
-            credentials,
-            title: application.title,
-            company: application.company,
-            url: application.url,
-            coverLetter: application.coverLetter,
-            tailoredResume: tailored,
-            resumeFileName: application.resumeFileName,
-          });
-          application.emailedToSelf = true;
-          application.timeline.push({
-            id: randomUUID(),
-            at: new Date().toISOString(),
-            type: "emailed_to_self",
-            message: `Emailed cover letter + tailored resume to ${credentials.user} (Gmail Sent / Inbox)`,
-          });
-          const idx = data.applications.findIndex((a) => a.id === application.id);
-          if (idx >= 0) data.applications[idx] = structuredClone(application);
-        } catch (error) {
+      application.emailedToSelf = false;
+      if (application.coverLetter) {
+        if (credentials) {
+          try {
+            await emailApplicationPacketToSelf({
+              credentials,
+              title: application.title,
+              company: application.company,
+              url: application.url,
+              coverLetter: application.coverLetter,
+              tailoredResume: tailored,
+              resumeFileName: application.resumeFileName,
+            });
+            application.emailedToSelf = true;
+            application.timeline.push({
+              id: randomUUID(),
+              at: new Date().toISOString(),
+              type: "emailed_to_self",
+              message: `Emailed cover letter + tailored resume to ${credentials.user} (Gmail Sent / Inbox)`,
+            });
+            const idx = data.applications.findIndex((a) => a.id === application.id);
+            if (idx >= 0) data.applications[idx] = structuredClone(application);
+          } catch (error) {
+            application.emailedToSelf = false;
+            const idx = data.applications.findIndex((a) => a.id === application.id);
+            if (idx >= 0) data.applications[idx] = structuredClone(application);
+            const n = notify(
+              "automation",
+              "Could not email cover letter to your Gmail",
+              error instanceof Error
+                ? error.message
+                : "SMTP self-email failed — materials still saved in the app and CSV."
+            );
+            data.notifications.unshift(n);
+            result.notifications.push(n);
+          }
+        } else if (!warnedMissingGmail) {
+          warnedMissingGmail = true;
           const n = notify(
             "automation",
-            "Could not email cover letter to your Gmail",
-            error instanceof Error
-              ? error.message
-              : "SMTP self-email failed — materials still saved in the app and CSV."
+            "Connect Gmail to receive apply copies",
+            "Save Gmail address + app password in Settings (or set GMAIL_USER / GMAIL_APP_PASSWORD). Cover letter was saved in the app and CSV, but not emailed."
           );
           data.notifications.unshift(n);
           result.notifications.push(n);
@@ -203,7 +221,7 @@ export async function runAutomationCycle(
         const n = notify(
           "application_submitted",
           `Applied to ${application.title}`,
-          credentials && application.emailedToSelf
+          application.emailedToSelf && credentials
             ? `Submitted to ${application.company}. Cover letter emailed to ${credentials.user}. Confirmation ${application.confirmationId}.`
             : `Submitted to ${application.company} using ${application.resumeVersion}. Confirmation ${application.confirmationId}.`,
           { applicationId: application.id }
