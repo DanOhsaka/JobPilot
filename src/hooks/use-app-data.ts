@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   clearClientCache,
+  hasUserOwnedData,
   isSeedLike,
   readClientCache,
   shouldPreferClientCache,
@@ -20,40 +21,66 @@ export function useAppData(pollMs = 2500) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
-  const hydrateAttempted = useRef(false);
+  const [localSaveAt, setLocalSaveAt] = useState<string | null>(null);
   const hydrating = useRef(false);
+  const lastPushedAt = useRef(0);
 
   const applyData = useCallback((next: AppData, persistLocal = true) => {
-    setData(next);
-    if (!persistLocal) return;
-    // Never clobber a real local cache with ephemeral seed from a cold start.
+    // Never paint or cache ephemeral Alex Rivera seed over richer local data.
     if (isSeedLike(next)) {
       const existing = readClientCache();
-      if (existing && !isSeedLike(existing)) return;
+      if (hasUserOwnedData(existing)) {
+        setData(existing);
+        setLocalSaveAt(existing!.savedAt ?? null);
+        return;
+      }
     }
+
+    setData(next);
+    if (!persistLocal) return;
+
+    if (isSeedLike(next)) {
+      const existing = readClientCache();
+      if (hasUserOwnedData(existing)) return;
+      // Don't persist pure seed — keeps first-visit empty so a later save wins.
+      return;
+    }
+
     writeClientCache(next);
+    setLocalSaveAt(next.savedAt ?? new Date().toISOString());
   }, []);
 
-  const pushLocalToServer = useCallback(async (local: AppData) => {
-    if (hydrating.current) return;
-    hydrating.current = true;
-    try {
-      const res = await fetch("/api/state", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(local),
-      });
-      if (!res.ok) throw new Error("Failed to restore state");
-      const json = stripPersistenceMeta((await res.json()) as AppData);
-      applyData(json);
-    } catch (err) {
-      console.warn("Could not rehydrate server from localStorage", err);
-      // Still show local data in the UI so refresh keeps settings visible.
-      applyData(local);
-    } finally {
-      hydrating.current = false;
-    }
-  }, [applyData]);
+  const pushLocalToServer = useCallback(
+    async (local: AppData) => {
+      if (hydrating.current) return;
+      // Throttle restores so a flapping multi-instance fleet can't hammer PUT.
+      const now = Date.now();
+      if (now - lastPushedAt.current < 4000) return;
+      lastPushedAt.current = now;
+      hydrating.current = true;
+      try {
+        const res = await fetch("/api/state", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(local),
+        });
+        if (!res.ok) throw new Error("Failed to restore state");
+        const json = stripPersistenceMeta((await res.json()) as AppData);
+        // Server may still be another cold instance later — keep local authoritative.
+        if (hasUserOwnedData(json) || !hasUserOwnedData(local)) {
+          applyData(json);
+        } else {
+          applyData(local);
+        }
+      } catch (err) {
+        console.warn("Could not rehydrate server from localStorage", err);
+        applyData(local);
+      } finally {
+        hydrating.current = false;
+      }
+    },
+    [applyData]
+  );
 
   const refresh = useCallback(async () => {
     try {
@@ -62,17 +89,12 @@ export function useAppData(pollMs = 2500) {
       const json = stripPersistenceMeta((await res.json()) as AppData);
       const local = readClientCache();
 
-      if (
-        local &&
-        shouldPreferClientCache(json, local) &&
-        !hydrateAttempted.current
-      ) {
-        hydrateAttempted.current = true;
+      if (local && shouldPreferClientCache(json, local)) {
         applyData(local);
         void pushLocalToServer(local);
-      } else if (local && shouldPreferClientCache(json, local) && hydrating.current) {
-        // Keep showing local while restore is in flight.
-        applyData(local);
+      } else if (isSeedLike(json) && hasUserOwnedData(local)) {
+        applyData(local!);
+        void pushLocalToServer(local!);
       } else {
         applyData(json);
       }
@@ -93,8 +115,9 @@ export function useAppData(pollMs = 2500) {
   useEffect(() => {
     // Paint from localStorage immediately so hard refresh doesn't flash seed.
     const local = readClientCache();
-    if (local && !isSeedLike(local)) {
+    if (hasUserOwnedData(local)) {
       setData(local);
+      setLocalSaveAt(local!.savedAt ?? null);
       setLoading(false);
     }
     void refresh();
@@ -111,8 +134,12 @@ export function useAppData(pollMs = 2500) {
         body: JSON.stringify({}),
       });
       if (!res.ok) throw new Error("Automation failed");
+      const result = await res.json();
       await refresh();
-      return res.json();
+      // Re-read after refresh — ensure cache holds whatever the UI shows.
+      const current = readClientCache();
+      if (hasUserOwnedData(current)) writeClientCache(current!);
+      return result;
     } finally {
       setRunning(false);
     }
@@ -135,21 +162,24 @@ export function useAppData(pollMs = 2500) {
       };
       // Optimistically merge into local cache so hard refresh keeps the save
       // even if the serverless memory store dies before the next poll.
-      setData((prev) => {
-        if (!prev) return prev;
+      const prev = readClientCache();
+      const base = prev ?? data;
+      if (base) {
         const next: AppData = {
-          ...prev,
+          ...base,
           settings: saved.settings,
           profile: saved.profile,
           savedAt: new Date().toISOString(),
         };
         writeClientCache(next);
-        return next;
-      });
-      hydrateAttempted.current = false;
+        setData(next);
+        setLocalSaveAt(next.savedAt ?? new Date().toISOString());
+        // Push full snapshot so other cold instances can catch up via remote/disk.
+        void pushLocalToServer(next);
+      }
       await refresh();
     },
-    [refresh]
+    [data, pushLocalToServer, refresh]
   );
 
   const markNotificationsRead = useCallback(async () => {
@@ -190,7 +220,8 @@ export function useAppData(pollMs = 2500) {
 
   const resetDemo = useCallback(async () => {
     clearClientCache();
-    hydrateAttempted.current = false;
+    setLocalSaveAt(null);
+    lastPushedAt.current = 0;
     await fetch("/api/reset", { method: "POST" });
     await refresh();
   }, [refresh]);
@@ -200,6 +231,8 @@ export function useAppData(pollMs = 2500) {
     loading,
     error,
     running,
+    localSaveAt,
+    persistedLocally: hasUserOwnedData(data) || Boolean(localSaveAt),
     refresh,
     runAutomation,
     saveSettings,

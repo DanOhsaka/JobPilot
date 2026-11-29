@@ -100,6 +100,19 @@ async function writeToDisk(file: string, data: AppData): Promise<boolean> {
   }
 }
 
+/** Demo persona with no user credentials — keep savedAt at epoch for clients. */
+function isDemoSeedPayload(data: AppData): boolean {
+  const profile = data.profile;
+  if (!profile) return true;
+  if (profile.fullName !== "Alex Rivera") return false;
+  if (profile.email !== "alex.rivera@example.com") return false;
+  if (data.settings?.gmailUser || data.settings?.gmailAppPassword) return false;
+  if ((data.applications?.length ?? 0) > 0) return false;
+  if (profile.resumeUploadedAt) return false;
+  const resume = (profile.resumeText ?? "").trim();
+  return !resume || resume.includes("Alex Rivera — Full Stack Engineer");
+}
+
 function normalizeData(data: AppData): AppData {
   if (data.profile.preferNewGrad === undefined) data.profile.preferNewGrad = true;
   if (!data.profile.preferredTitles?.length) {
@@ -180,10 +193,14 @@ export async function writeStore(
 ): Promise<AppData> {
   const g = getGlobal();
   g.writeQueue = g.writeQueue.then(async () => {
+    const keepEpoch =
+      opts?.preserveSavedAt || isDemoSeedPayload(data);
     const stamped: AppData = {
       ...structuredClone(data),
-      savedAt: opts?.preserveSavedAt
-        ? data.savedAt ?? new Date(0).toISOString()
+      savedAt: keepEpoch
+        ? data.savedAt && Date.parse(data.savedAt) === 0
+          ? data.savedAt
+          : new Date(0).toISOString()
         : new Date().toISOString(),
     };
     normalizeData(stamped);

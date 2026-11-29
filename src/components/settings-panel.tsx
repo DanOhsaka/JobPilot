@@ -59,7 +59,9 @@ export function SettingsPanel({
     try {
       await onSave({ settings: localSettings, profile: localProfile });
       setDirty(false);
-      toast.success("Settings saved");
+      toast.success("Settings saved", {
+        description: "Saved locally — survives refresh on this browser",
+      });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed");
     } finally {

@@ -29,6 +29,8 @@ export function AppShell() {
     loading,
     error,
     running,
+    localSaveAt,
+    persistedLocally,
     refresh,
     runAutomation,
     saveSettings,
@@ -133,7 +135,20 @@ export function AppShell() {
                 </span>
               ) : null}
             </Button>
-            <Button variant="outline" onClick={() => void resetDemo()}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                const ok = window.confirm(
+                  "Reset demo clears your saved profile, Gmail credentials, resume, and applications from this browser and the server. Continue?"
+                );
+                if (!ok) return;
+                void resetDemo().then(() =>
+                  toast.message("Demo reset", {
+                    description: "Local cache cleared — Save again to keep new edits.",
+                  })
+                );
+              }}
+            >
               <RotateCcw data-icon="inline-start" />
               Reset demo
             </Button>
@@ -208,11 +223,25 @@ export function AppShell() {
                   Settings
                 </TabsTrigger>
               </TabsList>
-              <p className="px-2 text-xs text-slate-500">
-                {data.lastAutomationRun
-                  ? `Last run ${formatDistanceToNow(new Date(data.lastAutomationRun), { addSuffix: true })}`
-                  : "No automation runs yet"}
-              </p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-xs text-slate-500">
+                <p>
+                  {data.lastAutomationRun
+                    ? `Last run ${formatDistanceToNow(new Date(data.lastAutomationRun), { addSuffix: true })}`
+                    : "No automation runs yet"}
+                </p>
+                {persistedLocally ? (
+                  <p className="rounded-md bg-teal-50 px-2 py-0.5 font-medium text-teal-900 ring-1 ring-teal-700/15">
+                    Saved locally — survives refresh
+                    {localSaveAt
+                      ? ` · ${formatDistanceToNow(new Date(localSaveAt), { addSuffix: true })}`
+                      : ""}
+                  </p>
+                ) : (
+                  <p className="text-amber-800/90">
+                    Not cached yet — Save profile & settings once
+                  </p>
+                )}
+              </div>
             </div>
 
             <TabsContent value="applications" className="mt-0 p-3 sm:p-4">
