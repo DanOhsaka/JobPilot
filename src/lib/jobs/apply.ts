@@ -68,6 +68,52 @@ export function buildCoverLetter(job: JobListing, profile: UserProfile): string 
   ].join("\n");
 }
 
+/**
+ * Lightly tailor resume text toward the listing: surface matching skills /
+ * requirements at the top while keeping the full original body.
+ */
+export function buildTailoredResume(
+  job: JobListing,
+  profile: UserProfile
+): string {
+  const base = profile.resumeText.trim();
+  const reqs = job.requirements.map((r) => r.trim()).filter(Boolean);
+  const skillHits = profile.skills.filter((skill) => {
+    const s = skill.toLowerCase();
+    const hay = `${job.title} ${job.description} ${reqs.join(" ")}`.toLowerCase();
+    return hay.includes(s) || reqs.some((r) => r.toLowerCase().includes(s));
+  });
+  const emphasis = [
+    ...new Set([
+      ...reqs.slice(0, 6),
+      ...skillHits.slice(0, 8),
+    ]),
+  ];
+
+  const header = [
+    profile.fullName,
+    profile.headline,
+    [profile.email, profile.phone, profile.location].filter(Boolean).join(" · "),
+    profile.linkedIn ? `LinkedIn: ${profile.linkedIn}` : "",
+    profile.portfolio ? `Portfolio: ${profile.portfolio}` : "",
+    "",
+    `Target role: ${job.title} @ ${job.company}`,
+    emphasis.length
+      ? `Highlighted for this role: ${emphasis.join(", ")}`
+      : "",
+    "",
+    "— Tailored summary —",
+    profile.summary,
+    "",
+    "— Full resume —",
+    "",
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
+
+  return `${header}\n\n${base || "(Resume text not provided)"}`;
+}
+
 async function probeApplyUrl(url: string): Promise<{
   ok: boolean;
   status?: number;
@@ -112,6 +158,8 @@ export async function runApplicationPipeline(
 
   const now = new Date().toISOString();
   const version = resumeVersionLabel(profile);
+  const coverLetter = buildCoverLetter(job, profile);
+  const tailoredResume = buildTailoredResume(job, profile);
   const application: Application = {
     id: randomUUID(),
     jobId: job.id,
@@ -126,7 +174,8 @@ export async function runApplicationPipeline(
     createdAt: now,
     updatedAt: now,
     notes: "",
-    coverLetter: buildCoverLetter(job, profile),
+    coverLetter,
+    tailoredResume,
     resumeVersion: version,
     resumeFileName: profile.resumeFileName,
     resumeExcerpt: resumeExcerpt(profile),

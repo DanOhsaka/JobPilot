@@ -153,6 +153,7 @@ function normalizeData(data: AppData): AppData {
     data.settings.continuousIntervalMinutes = 30;
   }
   if (data.applicationsToday === undefined) data.applicationsToday = 0;
+  if (!data.artifacts) data.artifacts = [];
   if (!data.savedAt) data.savedAt = new Date(0).toISOString();
   return data;
 }

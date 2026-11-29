@@ -32,8 +32,10 @@ export function EmailsPanel({
         send,
         customBody: draft || selected.responseDraft || selected.responseBody,
       });
-      toast.success(send ? "Reply sent" : "Draft saved", {
-        description: selected.subject,
+      toast.success(send ? "Reply sent via Gmail" : "Draft saved", {
+        description: send
+          ? "Check Gmail Sent on your phone or laptop"
+          : selected.subject,
       });
       setDraft("");
     } catch (err) {
@@ -126,21 +128,27 @@ export function EmailsPanel({
               placeholder="Automation will draft a reply based on the recruiter ask…"
             />
             {!selected.responded ? (
-              <div className="flex flex-wrap gap-2">
-                <Button disabled={busy} onClick={() => void handleSend(true)}>
-                  Send reply now
-                </Button>
-                <Button
-                  disabled={busy}
-                  variant="outline"
-                  onClick={() => void handleSend(false)}
-                >
-                  Save draft
-                </Button>
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  <Button disabled={busy} onClick={() => void handleSend(true)}>
+                    Send reply now
+                  </Button>
+                  <Button
+                    disabled={busy}
+                    variant="outline"
+                    onClick={() => void handleSend(false)}
+                  >
+                    Save draft
+                  </Button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Send uses real Gmail SMTP (requires Gmail connected in Settings) so
+                  the message appears in your Sent folder.
+                </p>
               </div>
             ) : (
               <p className="text-xs text-teal-800">
-                Sent{" "}
+                Sent via Gmail SMTP{" "}
                 {selected.responseSentAt
                   ? formatDistanceToNow(new Date(selected.responseSentAt), {
                       addSuffix: true,

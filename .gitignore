@@ -40,5 +40,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local automation store
-/data/
+# local automation store (keep CSV artifacts tracked)
+/data/store.json
+/data/store.json.tmp
+/data/*.tmp

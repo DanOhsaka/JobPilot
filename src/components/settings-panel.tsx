@@ -259,7 +259,10 @@ export function SettingsPanel({
               here, then Save. (2FA required.) On Vercel, also set env vars{" "}
               <code className="text-[11px]">GMAIL_USER</code> and{" "}
               <code className="text-[11px]">GMAIL_APP_PASSWORD</code> so credentials
-              survive restarts.
+              survive restarts. With Gmail connected, each successful apply emails the
+              cover letter + tailored resume to this inbox (subject{" "}
+              <code className="text-[11px]">Cover letter: …</code>), and approved
+              replies land in Sent.
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -314,6 +317,21 @@ export function SettingsPanel({
           checked={localSettings.notifyOnEmail}
           onCheckedChange={(checked) => updateSettings({ notifyOnEmail: checked })}
         />
+
+        <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
+          <p className="text-sm font-medium text-slate-900">Application CSV export</p>
+          <p className="mt-1 text-xs text-slate-600">
+            Local runs append rows to{" "}
+            <code className="text-[11px]">data/applications-artifacts.csv</code>. On
+            Vercel that folder is ephemeral — download the same CSV anytime:
+          </p>
+          <a
+            className="mt-2 inline-flex text-sm font-medium text-teal-800 underline"
+            href="/api/exports/cover-letters"
+          >
+            Download cover letters CSV
+          </a>
+        </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">

@@ -343,6 +343,44 @@ export async function fetchJobEmailsFromGmail(
   );
 }
 
+export type GmailAttachment = {
+  filename: string;
+  content: string;
+  contentType?: string;
+};
+
+export async function sendGmailMail(options: {
+  credentials: GmailCredentials;
+  to: string;
+  subject: string;
+  body: string;
+  /** Optional CC (e.g. self) — still lands in Sent via SMTP. */
+  cc?: string;
+  attachments?: GmailAttachment[];
+}): Promise<void> {
+  const nodemailer = await import("nodemailer");
+  const transport = nodemailer.createTransport({
+    service: "gmail",
+    auth: {
+      user: options.credentials.user,
+      pass: options.credentials.appPassword,
+    },
+  });
+
+  await transport.sendMail({
+    from: options.credentials.user,
+    to: options.to,
+    cc: options.cc,
+    subject: options.subject,
+    text: options.body,
+    attachments: options.attachments?.map((a) => ({
+      filename: a.filename,
+      content: a.content,
+      contentType: a.contentType || "text/plain; charset=utf-8",
+    })),
+  });
+}
+
 export async function sendGmailReply(options: {
   credentials: GmailCredentials;
   to: string;
@@ -355,23 +393,62 @@ export async function sendGmailReply(options: {
     );
   }
 
-  const nodemailer = await import("nodemailer");
-  const transport = nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-      user: options.credentials.user,
-      pass: options.credentials.appPassword,
-    },
-  });
-
   const subject = options.subject.toLowerCase().startsWith("re:")
     ? options.subject
     : `Re: ${options.subject}`;
 
-  await transport.sendMail({
-    from: options.credentials.user,
+  await sendGmailMail({
+    credentials: options.credentials,
     to: options.to,
     subject,
-    text: options.body,
+    body: options.body,
+  });
+}
+
+/**
+ * Email cover letter + tailored resume to the user's own inbox so phone/laptop
+ * Gmail shows them (also appears under Sent because we SMTP as the same account).
+ */
+export async function emailApplicationPacketToSelf(options: {
+  credentials: GmailCredentials;
+  title: string;
+  company: string;
+  url: string;
+  coverLetter: string;
+  tailoredResume: string;
+  resumeFileName?: string;
+}): Promise<void> {
+  const safeCompany = options.company.replace(/[^\w.-]+/g, "_").slice(0, 40);
+  const subject = `Cover letter: ${options.title} @ ${options.company}`;
+  const body = [
+    `ApplyPilot saved your application materials for ${options.title} at ${options.company}.`,
+    "",
+    `Apply URL: ${options.url}`,
+    "",
+    "— Cover letter —",
+    "",
+    options.coverLetter,
+    "",
+    "— Tailored resume (also attached) —",
+    "",
+    options.tailoredResume.slice(0, 12_000),
+    options.tailoredResume.length > 12_000 ? "\n…(truncated in body; full text attached)" : "",
+  ].join("\n");
+
+  await sendGmailMail({
+    credentials: options.credentials,
+    to: options.credentials.user,
+    subject,
+    body,
+    attachments: [
+      {
+        filename: `cover-letter-${safeCompany}.txt`,
+        content: options.coverLetter,
+      },
+      {
+        filename: `tailored-resume-${safeCompany}.txt`,
+        content: options.tailoredResume,
+      },
+    ],
   });
 }

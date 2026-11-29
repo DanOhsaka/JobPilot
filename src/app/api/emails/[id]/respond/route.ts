@@ -13,9 +13,15 @@ export async function POST(
     body = {};
   }
 
-  const email = await respondToEmail(id, body);
-  if (!email) {
-    return NextResponse.json({ error: "Email not found" }, { status: 404 });
+  try {
+    const email = await respondToEmail(id, body);
+    if (!email) {
+      return NextResponse.json({ error: "Email not found" }, { status: 404 });
+    }
+    return NextResponse.json({ email });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to send reply";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
-  return NextResponse.json({ email });
 }

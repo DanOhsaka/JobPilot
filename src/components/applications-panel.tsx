@@ -60,6 +60,18 @@ export function ApplicationsPanel({
           ))}
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-slate-500">
+            Cover letters are emailed to your Gmail when connected, and logged to CSV.
+          </p>
+          <a
+            className="text-xs font-medium text-teal-800 underline"
+            href="/api/exports/cover-letters"
+          >
+            Download artifacts CSV
+          </a>
+        </div>
+
         {filtered.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center">
             <p className="font-medium text-slate-800">No applications yet</p>
@@ -219,9 +231,21 @@ export function ApplicationsPanel({
               <details className="rounded-lg border border-slate-200 bg-white p-3">
                 <summary className="cursor-pointer text-sm font-medium text-slate-800">
                   Cover letter used
+                  {selected.emailedToSelf ? " · emailed to your Gmail" : ""}
                 </summary>
                 <pre className="mt-2 whitespace-pre-wrap text-xs text-slate-600">
                   {selected.coverLetter}
+                </pre>
+              </details>
+            ) : null}
+
+            {selected.tailoredResume ? (
+              <details className="rounded-lg border border-slate-200 bg-white p-3">
+                <summary className="cursor-pointer text-sm font-medium text-slate-800">
+                  Tailored resume text
+                </summary>
+                <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap text-xs text-slate-600">
+                  {selected.tailoredResume}
                 </pre>
               </details>
             ) : null}

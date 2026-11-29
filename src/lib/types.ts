@@ -49,11 +49,29 @@ export type Application = {
   createdAt: string;
   notes: string;
   coverLetter?: string;
+  /** Job-tailored resume text used for apply + self-email / CSV. */
+  tailoredResume?: string;
   resumeVersion: string;
   resumeFileName?: string;
   resumeExcerpt?: string;
+  /** True when cover letter + resume were SMTP'd to the user's own Gmail. */
+  emailedToSelf?: boolean;
   confirmationId?: string;
   timeline: TimelineEvent[];
+};
+
+/** Durable row for CSV export / local data/applications-artifacts.csv */
+export type ApplicationArtifact = {
+  applicationId: string;
+  jobId: string;
+  title: string;
+  company: string;
+  url: string;
+  appliedAt: string;
+  coverLetter: string;
+  tailoredResume: string;
+  resumeExcerpt: string;
+  resumeFileName?: string;
 };
 
 export type EmailMessage = {
@@ -143,6 +161,8 @@ export type AppData = {
   applications: Application[];
   emails: EmailMessage[];
   notifications: AppNotification[];
+  /** Cover letters + tailored resumes for CSV download on ephemeral hosts. */
+  artifacts?: ApplicationArtifact[];
   lastAutomationRun?: string;
   nextScheduledRun?: string;
   applicationsDayKey?: string;

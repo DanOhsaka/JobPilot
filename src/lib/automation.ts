@@ -1,6 +1,12 @@
 import { randomUUID } from "crypto";
+import {
+  appendApplicationArtifact,
+  artifactFromApplication,
+  upsertArtifactInStore,
+} from "./artifacts";
 import { generateInboundEmails } from "./gmail/client";
 import {
+  emailApplicationPacketToSelf,
   extractEmailAddress,
   fetchJobEmailsFromGmail,
   isNoReplyAddress,
@@ -132,6 +138,9 @@ export async function runAutomationCycle(
         : [];
     result.skipped = Math.max(0, matches.length - batch.length);
 
+    // Resolve Gmail early so successful applies can email cover letters to self.
+    const credentials = resolveGmailCredentials(settings);
+
     for (const job of batch) {
       const application = await runApplicationPipeline(
         job,
@@ -143,6 +152,47 @@ export async function runAutomationCycle(
         }
       );
 
+      const tailored =
+        application.tailoredResume ||
+        application.resumeExcerpt ||
+        data.profile.resumeText;
+      const artifact = artifactFromApplication(application, tailored);
+      upsertArtifactInStore(data, artifact);
+      await appendApplicationArtifact(artifact);
+
+      if (credentials && application.coverLetter) {
+        try {
+          await emailApplicationPacketToSelf({
+            credentials,
+            title: application.title,
+            company: application.company,
+            url: application.url,
+            coverLetter: application.coverLetter,
+            tailoredResume: tailored,
+            resumeFileName: application.resumeFileName,
+          });
+          application.emailedToSelf = true;
+          application.timeline.push({
+            id: randomUUID(),
+            at: new Date().toISOString(),
+            type: "emailed_to_self",
+            message: `Emailed cover letter + tailored resume to ${credentials.user} (Gmail Sent / Inbox)`,
+          });
+          const idx = data.applications.findIndex((a) => a.id === application.id);
+          if (idx >= 0) data.applications[idx] = structuredClone(application);
+        } catch (error) {
+          const n = notify(
+            "automation",
+            "Could not email cover letter to your Gmail",
+            error instanceof Error
+              ? error.message
+              : "SMTP self-email failed — materials still saved in the app and CSV."
+          );
+          data.notifications.unshift(n);
+          result.notifications.push(n);
+        }
+      }
+
       result.applied.push(application);
       data.applicationsToday = (data.applicationsToday ?? 0) + 1;
 
@@ -150,7 +200,9 @@ export async function runAutomationCycle(
         const n = notify(
           "application_submitted",
           `Applied to ${application.title}`,
-          `Submitted to ${application.company} using ${application.resumeVersion}. Confirmation ${application.confirmationId}.`,
+          credentials && application.emailedToSelf
+            ? `Submitted to ${application.company}. Cover letter emailed to ${credentials.user}. Confirmation ${application.confirmationId}.`
+            : `Submitted to ${application.company} using ${application.resumeVersion}. Confirmation ${application.confirmationId}.`,
           { applicationId: application.id }
         );
         data.notifications.unshift(n);
@@ -160,7 +212,6 @@ export async function runAutomationCycle(
 
     // Gmail: real IMAP when credentials exist; demo inbox only if demoMode.
     if (settings.gmailWatchEnabled) {
-      const credentials = resolveGmailCredentials(settings);
       if (credentials) {
         try {
           const existingIds = new Set(data.emails.map((e) => e.id));
@@ -331,6 +382,7 @@ export async function respondToEmail(
 ): Promise<EmailMessage | null> {
   let updated: EmailMessage | null = null;
   let refuseNoReply = false;
+  let sendError: string | null = null;
 
   await updateStore(async (data) => {
     const email = data.emails.find((e) => e.id === emailId);
@@ -360,44 +412,55 @@ export async function respondToEmail(
       };
     } else if (send) {
       const credentials = resolveGmailCredentials(data.settings);
-      if (credentials) {
-        const to = extractEmailAddress(email.from);
-        if (to && !isNoReplyAddress(to)) {
+      const to = extractEmailAddress(email.from);
+
+      if (!credentials) {
+        sendError =
+          "Connect Gmail in Settings (address + app password) before sending. Replies go through real SMTP so they appear in Gmail Sent.";
+      } else if (!to) {
+        sendError = "Could not parse a recruiter email address from the From header.";
+      } else if (isNoReplyAddress(to)) {
+        refuseNoReply = true;
+      } else {
+        try {
           await sendGmailReply({
             credentials,
             to,
             subject: email.subject,
             body: draft,
           });
-        } else if (to && isNoReplyAddress(to)) {
-          refuseNoReply = true;
+          updated = applyReply(email, draft, true);
+          if (app) {
+            if (app.status === "awaiting_response") app.status = "interview";
+            app.updatedAt = new Date().toISOString();
+            app.timeline.push({
+              id: randomUUID(),
+              at: new Date().toISOString(),
+              type: "email_replied",
+              message: `Replied via Gmail SMTP (Sent): ${email.subject}`,
+            });
+          }
+          data.notifications.unshift(
+            notify(
+              "email_replied",
+              `Replied to ${email.company ?? "recruiter"}`,
+              `Sent via Gmail SMTP — check Sent for: ${email.subject}`,
+              { emailId, applicationId: email.applicationId }
+            )
+          );
+        } catch (error) {
+          sendError =
+            error instanceof Error
+              ? error.message
+              : "Gmail SMTP send failed — draft kept, nothing marked as sent.";
+          // Keep draft only; do not mark responded
+          updated = applyReply(email, draft, false);
         }
-      }
-      if (!refuseNoReply) {
-        updated = applyReply(email, draft, true);
-        if (app) {
-          if (app.status === "awaiting_response") app.status = "interview";
-          app.updatedAt = new Date().toISOString();
-          app.timeline.push({
-            id: randomUUID(),
-            at: new Date().toISOString(),
-            type: "email_replied",
-            message: `Replied to recruiter email: ${email.subject}`,
-          });
-        }
-        data.notifications.unshift(
-          notify(
-            "email_replied",
-            `Replied to ${email.company ?? "recruiter"}`,
-            `Sent response for: ${email.subject}`,
-            { emailId, applicationId: email.applicationId }
-          )
-        );
       }
     }
 
     const idx = data.emails.findIndex((e) => e.id === emailId);
-    if (idx >= 0) data.emails[idx] = updated;
+    if (idx >= 0) data.emails[idx] = updated!;
 
     return data;
   });
@@ -406,6 +469,9 @@ export async function respondToEmail(
     throw new Error(
       "This sender looks like a no-reply address — replies would bounce. Draft saved only."
     );
+  }
+  if (sendError) {
+    throw new Error(sendError);
   }
 
   return updated;

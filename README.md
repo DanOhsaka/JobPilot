@@ -47,7 +47,13 @@ GMAIL_USER=you@gmail.com
 GMAIL_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx
 ```
 
-Replies are drafted from email context (scheduling, assessment, interview, offer, materials, rejection, confirmation, general). With approval on, nothing is sent until you confirm in the Gmail tab.
+Replies are drafted from email context (scheduling, assessment, interview, offer, materials, rejection, confirmation, general). With approval on, nothing is sent until you confirm **Send reply now** in the Gmail tab — that click uses real SMTP so the message shows in Gmail **Sent** on your phone/laptop.
+
+### Cover letters in your Gmail + CSV
+
+On each successful apply (with Gmail connected), ApplyPilot emails **you** the cover letter and tailored resume (subject like `Cover letter: {title} @ {company}`), so they appear in Inbox/Sent outside the app.
+
+Locally, the same materials append to `data/applications-artifacts.csv`. On Vercel, download anytime via **Settings → Download cover letters CSV** or `GET /api/exports/cover-letters`.
 
 ## What each run does
 

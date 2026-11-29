@@ -198,9 +198,15 @@ export function useAppData(pollMs = 2500) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(opts ?? { send: true }),
       });
-      if (!res.ok) throw new Error("Failed to respond");
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        email?: unknown;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || "Failed to respond");
+      }
       await refresh();
-      return res.json();
+      return json;
     },
     [refresh]
   );
