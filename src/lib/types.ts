@@ -54,13 +54,6 @@ export type Application = {
   resumeExcerpt?: string;
   confirmationId?: string;
   timeline: TimelineEvent[];
-  /**
-   * True when this tracked app no longer matches current Settings filters
-   * (e.g. Berlin / internship applied before US-only + SE gates). Excluded
-   * from Active / Submitted success counts.
-   */
-  outOfScope?: boolean;
-  outOfScopeReason?: string;
 };
 
 export type EmailMessage = {

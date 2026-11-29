@@ -1,6 +1,5 @@
 import { promises as fs } from "fs";
 import path from "path";
-import { explainApplicationOutOfScope } from "./jobs/match";
 import { createDefaultData } from "./seed";
 import type { AppData } from "./types";
 
@@ -142,20 +141,6 @@ function normalizeData(data: AppData): AppData {
   }
   if (data.applicationsToday === undefined) data.applicationsToday = 0;
   if (!data.savedAt) data.savedAt = new Date(0).toISOString();
-
-  // Keep Active counts honest: mark Berlin / internship / non-SE apps out-of-scope
-  // whenever profile filters say so (even before the next automation run).
-  for (const app of data.applications ?? []) {
-    const reason = explainApplicationOutOfScope(app, data.profile);
-    if (reason) {
-      app.outOfScope = true;
-      app.outOfScopeReason = reason;
-    } else {
-      app.outOfScope = false;
-      app.outOfScopeReason = undefined;
-    }
-  }
-
   return data;
 }
 

@@ -29,7 +29,7 @@ const FULLTIME_RE = /\b(full[\s-]*time|fulltime|fte|permanent)\b/i;
 const NON_FULLTIME_RE = /\b(part[\s-]*time|contract|intern(ship)?|temporary|temp\b|freelance|gig)\b/i;
 
 const NEW_GRAD_RE =
-  /new\s*grad|entry[\s-]*level|junior|associate|early\s*career|university|campus|graduating|0[\s-]*2\s*years|\bintern(?:ship)?\b|newgraduate|college\s*hire/i;
+  /new\s*grad|entry[\s-]*level|junior|associate|early\s*career|university|campus|graduating|0[\s-]*2\s*years|intern|newgraduate|college\s*hire/i;
 
 const SENIOR_RE = /senior|staff|principal|director|manager|lead\b|architect|ii\b|iii\b/i;
 
@@ -409,99 +409,4 @@ export function jobPassesSelectionFilters(
   if (!jobMatchesUsLocation(job, resolveUsOnly(profile))) return false;
   if (job.matchScore < minMatchScore) return false;
   return true;
-}
-
-export type JobFilterRejectReason =
-  | "title"
-  | "workMode"
-  | "employment"
-  | "nonUs"
-  | "lowMatch";
-
-/** First failing gate for diagnostics (order matches selection filters). */
-export function explainJobFilterRejection(
-  job: JobListing,
-  profile: UserProfile,
-  minMatchScore: number
-): JobFilterRejectReason | null {
-  const preferred = resolvePreferredTitles(profile);
-  if (!titleMatchesPreferred(job.title, preferred)) return "title";
-  if (!jobMatchesWorkMode(job, resolveWorkModes(profile))) return "workMode";
-  if (!jobMatchesEmploymentType(job, resolveRequireFullTime(profile))) {
-    return "employment";
-  }
-  if (!jobMatchesUsLocation(job, resolveUsOnly(profile))) return "nonUs";
-  if (job.matchScore < minMatchScore) return "lowMatch";
-  return null;
-}
-
-/** Build a JobListing-shaped object from a tracked application for filter checks. */
-export function applicationAsJobListing(app: {
-  jobId: string;
-  title: string;
-  company: string;
-  location: string;
-  remote: boolean;
-  source: string;
-  url: string;
-  matchScore: number;
-  createdAt: string;
-}): JobListing {
-  return {
-    id: app.jobId,
-    title: app.title,
-    company: app.company,
-    location: app.location,
-    remote: app.remote,
-    source: app.source,
-    url: app.url,
-    description: "",
-    requirements: [],
-    postedAt: app.createdAt,
-    matchScore: app.matchScore,
-  };
-}
-
-/**
- * Whether a tracked application still fits current profile filters.
- * Used to mark Berlin / Praktikant / non-SE apps as out-of-scope for stats.
- */
-export function explainApplicationOutOfScope(
-  app: {
-    jobId: string;
-    title: string;
-    company: string;
-    location: string;
-    remote: boolean;
-    source: string;
-    url: string;
-    matchScore: number;
-    createdAt: string;
-  },
-  profile: UserProfile
-): string | null {
-  const job = applicationAsJobListing(app);
-  const reasons: string[] = [];
-  if (!jobMatchesUsLocation(job, resolveUsOnly(profile))) {
-    reasons.push("non-US location");
-  }
-  if (!titleMatchesPreferred(job.title, resolvePreferredTitles(profile))) {
-    reasons.push("title outside SE preferences");
-  }
-  if (!jobMatchesEmploymentType(job, resolveRequireFullTime(profile))) {
-    reasons.push("not full-time / internship");
-  }
-  if (!jobMatchesWorkMode(job, resolveWorkModes(profile))) {
-    reasons.push("work mode mismatch");
-  }
-  // Prefer-new-grad: senior-titled apps without strong match stay out of Active counts
-  if (
-    profile.preferNewGrad !== false &&
-    SENIOR_RE.test(app.title) &&
-    !NEW_GRAD_RE.test(app.title) &&
-    app.matchScore < 70
-  ) {
-    reasons.push("senior role (new-grad focus)");
-  }
-  return reasons.length ? reasons.join(", ") : null;
 }

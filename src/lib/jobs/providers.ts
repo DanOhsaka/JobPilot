@@ -180,8 +180,7 @@ async function fromRemoteOk(query: string): Promise<JobListing[]> {
 function buildSearchQueries(
   preferredTitles: string[],
   preferNewGrad: boolean,
-  query?: string,
-  usOnly?: boolean
+  query?: string
 ): string[] {
   if (query?.trim()) return [query.trim()];
   const titles = (preferredTitles.length ? preferredTitles : ["software engineer"])
@@ -189,42 +188,36 @@ function buildSearchQueries(
     .filter(Boolean)
     .slice(0, 4);
   const primary = titles[0] || "software engineer";
-  const base = preferNewGrad
-    ? [
-        `${primary} junior`,
-        "new grad software engineer",
-        "entry level software engineer",
-        "junior developer",
-        ...titles.slice(0, 2),
-      ]
-    : [primary, ...titles.slice(1, 3)];
-  if (usOnly) {
-    base.push("software engineer usa", "software engineer united states");
+  if (!preferNewGrad) {
+    return Array.from(new Set([primary, ...titles.slice(1, 3)]));
   }
-  return Array.from(new Set(base));
+  return Array.from(
+    new Set([
+      `${primary} junior`,
+      "new grad software engineer",
+      "entry level software engineer",
+      "junior developer",
+      ...titles.slice(0, 2),
+    ])
+  );
 }
 
 export async function fetchLiveJobs(options: {
   preferredTitles: string[];
   preferNewGrad: boolean;
   query?: string;
-  /** When true, skip EU-heavy Arbeitnow and bias queries toward US boards. */
-  usOnly?: boolean;
 }): Promise<JobListing[]> {
-  const usOnly = options.usOnly !== false;
   const queries = buildSearchQueries(
     options.preferredTitles,
     options.preferNewGrad,
-    options.query,
-    usOnly
+    options.query
   );
 
-  const tasks = queries.flatMap((query) => {
-    const boardFetches = [fromRemotive(query), fromRemoteOk(query)];
-    // Arbeitnow is EU-heavy (Berlin etc.) — skip when US-only is on.
-    if (!usOnly) boardFetches.push(fromArbeitnow(query));
-    return boardFetches;
-  });
+  const tasks = queries.flatMap((query) => [
+    fromRemotive(query),
+    fromArbeitnow(query),
+    fromRemoteOk(query),
+  ]);
 
   const results = await Promise.allSettled(tasks);
 

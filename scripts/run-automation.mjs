@@ -33,7 +33,6 @@ async function main() {
   console.log(
     JSON.stringify(
       {
-        summary: result.summary,
         searched: result.searched,
         applied: result.applied?.map((a) => ({
           company: a.company,
@@ -42,7 +41,6 @@ async function main() {
           confirmationId: a.confirmationId,
         })),
         skipped: result.skipped,
-        skipBreakdown: result.skipBreakdown,
         emailsNeedingResponse: result.emailsNeedingResponse,
         emailsReplied: result.emailsReplied,
         notifications: result.notifications?.map((n) => n.title),
